@@ -1,0 +1,26 @@
+{
+  "name": "my-notes",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n server,client \"npm run dev -w @my-notes/server\" \"npm run dev -w @my-notes/client\"",
+    "build": "npm run build -w @my-notes/shared && npm run build -w @my-notes/server && npm run build -w @my-notes/client",
+    "check": "npm run check --workspaces --if-present",
+    "test": "npm run test -w @my-notes/server",
+    "android:sync": "npm run build && npm run android:sync -w @my-notes/client",
+    "android:open": "npm run android:open -w @my-notes/client",
+    "predev": "npm run build -w @my-notes/shared"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1",
+    "typescript": "^5.9.3"
+  }
+}
