@@ -1,0 +1,113 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { TYPE_NOTE, TYPE_TECHNICAL, LocalNotes, type NoteInput, type TypeInput } from '@my-notes/shared/local-notes';
+import type { FieldValue, Note, NoteType } from '@my-notes/shared/notes';
+import { openLocalNotes } from './storage/open';
+import { compareNotesNewestFirst } from './note-order';
+
+let opening: Promise<LocalNotes> | undefined;
+type Snapshot = Awaited<ReturnType<LocalNotes['snapshot']>>;
+const newType = (): TypeInput => ({ name: '', color: '#e8f4fd', icon: '📌', referenceable: true, hierarchical: false, searchSymbol: '#', fields: [] });
+export function LocalWorkspace() {
+  const [service, setService] = useState<LocalNotes>();
+  const [data, setData] = useState<Snapshot>();
+  const [error, setError] = useState('');
+  const [status, setStatus] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState<string>();
+  const [draft, setDraft] = useState<NoteInput>({ typeId: TYPE_NOTE, text: '', textFormat: 'plain' });
+  const [typeEditing, setTypeEditing] = useState<string>();
+  const [typeDraft, setTypeDraft] = useState<TypeInput>(newType);
+  useEffect(() => {
+    let active = true;
+    opening ??= openLocalNotes();
+    opening.then(async notes => {
+      const snapshot = await notes.snapshot();
+      if (active) { setService(notes); setData(snapshot); }
+    }).catch(reason => { if (active) setError(`Не удалось открыть локальные данные: ${String(reason)}`); });
+    return () => { active = false; };
+  }, []);
+  async function save(work: () => Promise<unknown>, done: () => void) {
+    setBusy(true); setError(''); setStatus('');
+    try {
+      await work();
+      done();
+      setData(await service!.snapshot());
+      setStatus('Сохранено на устройстве вместе с очередью изменений.');
+    } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
+    finally { setBusy(false); }
+  }
+  const resetNote = () => { setEditing(undefined); setDraft({ typeId: TYPE_NOTE, text: '', textFormat: 'plain' }); };
+  const edit = (note: Note) => {
+    setEditing(note.id);
+    setDraft({ typeId: note.typeId, title: note.title, timestamp: note.timestamp, text: note.text, textFormat: note.textFormat, parentId: note.parentId, fieldValues: structuredClone(note.fieldValues) });
+    setStatus('');
+  };
+  const setField = (id: string, value: FieldValue | undefined) => {
+    const values = { ...draft.fieldValues };
+    if (value === undefined) delete values[id]; else values[id] = value;
+    setDraft({ ...draft, fieldValues: values });
+  };
+  const type = data?.types.find(t => t.id === draft.typeId);
+  return <section aria-labelledby="local-title">
+    <h2 id="local-title">Локальные записи</h2>
+    {error && <p role="alert" className="result error">{error}</p>}
+    {!data || !service ? <p>{error ? 'Перезапустите приложение, чтобы повторить открытие хранилища.' : 'Открытие хранилища…'}</p> : <>
+      <p className="hint">Хранилище: {service.store.kind} · Пользователь прототипа · Без отправки на сервер</p>
+      <p>В очереди: <strong>{data.operations.length}</strong> · Не синхронизировано</p>
+      <form onSubmit={(event: FormEvent) => { event.preventDefault(); void save(() => service.saveNote(draft, editing), resetNote); }}>
+        <fieldset disabled={busy}>
+          <legend>{editing ? 'Редактирование записи' : 'Новая запись'}</legend>
+          <label>Тип<select aria-label="Тип записи" value={draft.typeId} disabled={!!editing} onChange={event => {
+            const next = data.types.find(t => t.id === event.target.value)!;
+            setDraft({ typeId: next.id, text: draft.text, textFormat: draft.textFormat, ...(next.referenceable ? { title: '' } : {}), ...(next.hierarchical ? { parentId: null } : {}) });
+          }}>{data.types.filter(t => t.id !== TYPE_TECHNICAL).map(t => <option key={t.id} value={t.id}>{t.icon} {t.name}</option>)}</select></label>
+          {type?.referenceable && <label>Заголовок<input required aria-label="Заголовок" value={draft.title ?? ''} onChange={event => setDraft({ ...draft, title: event.target.value })} /></label>}
+          {type?.hierarchical && <label>Родитель<select aria-label="Родитель" value={draft.parentId ?? ''} onChange={event => setDraft({ ...draft, parentId: event.target.value || null })}>
+            <option value="">Корень</option>{data.notes.filter(n => n.typeId === type.id && n.id !== editing).map(n => <option key={n.id} value={n.id}>{n.title}</option>)}
+          </select></label>}
+          <label>Формат<select aria-label="Формат текста" value={draft.textFormat} onChange={event => setDraft({ ...draft, textFormat: event.target.value as Note['textFormat'] })}><option>plain</option><option>markdown</option><option>html</option></select></label>
+          <label>Текст<textarea aria-label="Текст записи" rows={5} value={draft.text} onChange={event => setDraft({ ...draft, text: event.target.value })} /></label>
+          {editing && <label>Время записи (ISO 8601)<input aria-label="Время записи" required value={draft.timestamp ?? ''} onChange={event => setDraft({ ...draft, timestamp: event.target.value })} /></label>}
+          {type?.fields.map(field => <label key={field.id}>{field.name}{field.required ? ' *' : ''}
+            {field.valueType === 'boolean' ? <select aria-label={field.name} value={String(draft.fieldValues?.[field.id] ?? field.defaultValue ?? '')} onChange={event => setField(field.id, event.target.value === '' ? undefined : event.target.value === 'true')}>
+              <option value="">Не задано</option><option value="false">Нет</option><option value="true">Да</option>
+            </select> : <input aria-label={field.name} type={field.valueType === 'date' ? 'date' : field.valueType === 'number' ? 'number' : 'text'} step={field.valueType === 'number' ? 'any' : undefined}
+              placeholder={field.valueType === 'datetime' ? '2026-12-05T12:00:00+03:00' : field.defaultValue === undefined ? '' : `По умолчанию: ${field.defaultValue}`}
+              value={String(draft.fieldValues?.[field.id] ?? '')} onChange={event => setField(field.id, event.target.value === '' ? undefined : field.valueType === 'number' ? Number(event.target.value) : event.target.value)} />}
+          </label>)}
+          <button>{busy ? 'Сохранение…' : 'Сохранить запись'}</button>
+          {editing && <button type="button" className="secondary" onClick={resetNote}>Отменить редактирование</button>}
+        </fieldset>
+      </form>
+      <p role="status" aria-live="polite">{status}</p>
+      <ul className="notes">{[...data.notes].sort(compareNotesNewestFirst).map(note => {
+        const noteType = data.types.find(t => t.id === note.typeId);
+        return <li key={note.id} style={{ borderLeftColor: noteType?.color }}>
+          <p className="hint">{noteType?.icon} {noteType?.name} · {new Date(note.timestamp).toLocaleString()} · Не синхронизировано</p>
+          {note.title && <h3>{note.title}</h3>}
+          <p className="note-text">{note.text || 'Пустой текст'}</p>
+          <details><summary>Данные записи</summary><pre>{JSON.stringify(note, null, 2)}</pre></details>
+          {note.typeId !== TYPE_TECHNICAL && <button type="button" className="secondary" disabled={busy} onClick={() => edit(note)}>Редактировать{note.title ? `: ${note.title}` : ''}</button>}
+        </li>;
+      })}</ul>
+      <details><summary>Типы записей</summary>
+        <ul>{data.types.map(t => <li key={t.id}><button type="button" className="secondary" disabled={busy} onClick={() => { setTypeEditing(t.id); setTypeDraft(structuredClone(t)); }}>{t.icon} {t.name} — изменить</button></li>)}</ul>
+        <form onSubmit={event => { event.preventDefault(); void save(() => service.saveType(typeDraft, typeEditing), () => { setTypeEditing(undefined); setTypeDraft(newType()); }); }}>
+          <fieldset disabled={busy}>
+            <legend>{typeEditing ? 'Редактирование типа' : 'Новый тип'}</legend>
+            <label>Название типа<input required aria-label="Название типа" value={typeDraft.name} onChange={event => setTypeDraft({ ...typeDraft, name: event.target.value })} /></label>
+            <label>Цвет<input aria-label="Цвет типа" type="color" value={typeDraft.color} onChange={event => setTypeDraft({ ...typeDraft, color: event.target.value })} /></label>
+            <label>Значок<input required aria-label="Значок типа" value={typeDraft.icon} onChange={event => setTypeDraft({ ...typeDraft, icon: event.target.value })} /></label>
+            <label>Символ поиска<input aria-label="Символ поиска" value={typeDraft.searchSymbol} onChange={event => setTypeDraft({ ...typeDraft, searchSymbol: event.target.value })} /></label>
+            <label className="checkbox"><input type="checkbox" disabled={!!typeEditing} checked={typeDraft.referenceable} onChange={event => setTypeDraft({ ...typeDraft, referenceable: event.target.checked })} />Можно ссылаться (есть заголовок)</label>
+            <label className="checkbox"><input type="checkbox" disabled={!!typeEditing} checked={typeDraft.hierarchical} onChange={event => setTypeDraft({ ...typeDraft, hierarchical: event.target.checked })} />Иерархия</label>
+            <p className="hint">Структура используемых типов и редактор определений дополнительных полей — в следующих этапах. Тестовые поля есть у task.</p>
+            <button>Сохранить тип</button>
+            {typeEditing && <button type="button" className="secondary" onClick={() => { setTypeEditing(undefined); setTypeDraft(newType()); }}>Новый тип</button>}
+          </fieldset>
+        </form>
+      </details>
+      <details><summary>Очередь изменений ({data.operations.length})</summary><p className="hint">Устройство: {data.deviceId}</p><pre>{JSON.stringify(data.operations, null, 2)}</pre></details>
+    </>}
+  </section>;
+}

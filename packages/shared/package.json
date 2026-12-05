@@ -4,6 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./notes": { "types": "./src/notes.ts", "default": "./dist/notes.js" },
+    "./local-notes": { "types": "./src/local-notes.ts", "default": "./dist/local-notes.js" },
     "./health": {
       "types": "./src/health.ts",
       "default": "./dist/health.js"

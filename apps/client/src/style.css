@@ -8,8 +8,8 @@ p { line-height: 1.6; }
 .platform { display: inline-block; border: 1px solid #c4d6ce; border-radius: 24px; padding: 5px 14px; font-size: 14px; }
 form { display: grid; gap: 12px; margin-top: 24px; }
 label { font-weight: 600; }
-input, button { font: inherit; border-radius: 10px; padding: 14px; width: 100%; }
-input { border: 1px solid #8fa99e; background: white; min-width: 0; }
+input, button, textarea, select { font: inherit; border-radius: 10px; padding: 14px; width: 100%; }
+input, textarea, select { border: 1px solid #8fa99e; background: white; min-width: 0; }
 button { border: 0; background: #205b48; color: white; cursor: pointer; font-weight: 600; }
 button:disabled { opacity: .65; cursor: wait; }
 :focus-visible { outline: 3px solid #2a7dbe; outline-offset: 3px; }
@@ -17,3 +17,15 @@ button:disabled { opacity: .65; cursor: wait; }
 .success { background: #dbeee0; padding: 16px; }
 .error { background: #fce1db; color: #7c281d; padding: 16px; }
 .hint { color: #52685e; font-size: 14px; }
+fieldset { display: grid; gap: 14px; border: 1px solid #c4d6ce; border-radius: 12px; padding: 18px; min-width: 0; }
+label { display: grid; gap: 8px; }
+.checkbox { display: flex; align-items: center; font-weight: 400; }
+.checkbox input { width: auto; }
+.secondary { background: #e1ebe5; color: #205b48; margin-top: 10px; }
+.notes { list-style: none; padding: 0; }
+.notes li { background: white; border: 1px solid #d4e1da; border-left: 7px solid; border-radius: 12px; padding: 18px; margin: 18px 0; overflow-wrap: anywhere; }
+.note-text { white-space: pre-wrap; }
+pre { overflow: auto; max-height: 340px; padding: 12px; background: #e9eeeb; font-size: 12px; }
+details { margin: 18px 0; }
+summary { cursor: pointer; padding: 8px 0; }
+.connection { border-top: 1px solid #c4d6ce; margin-top: 30px; }

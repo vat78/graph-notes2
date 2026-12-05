@@ -1,0 +1,65 @@
+export type FieldValue = string | number | boolean;
+export interface FieldDefinition {
+  id: string;
+  name: string;
+  valueType: 'string' | 'number' | 'boolean' | 'date' | 'datetime';
+  required: boolean;
+  defaultValue?: FieldValue;
+}
+export interface Versioned {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+  updatedById: string;
+  deviceId: string;
+  revisionId: string | null;
+  deletedAt: string | null;
+}
+export interface NoteType extends Versioned {
+  name: string;
+  color: string;
+  icon: string;
+  referenceable: boolean;
+  hierarchical: boolean;
+  searchSymbol: string;
+  fields: FieldDefinition[];
+}
+export interface Note extends Versioned {
+  typeId: string;
+  timestamp: string;
+  authorId: string;
+  text: string;
+  textFormat: 'plain' | 'markdown' | 'html';
+  title?: string;
+  parentId?: string | null;
+  fieldValues: Record<string, FieldValue>;
+}
+export interface ChangeOperation {
+  operationId: string;
+  sequence: number;
+  entity: 'note' | 'noteType';
+  entityId: string;
+  baseRevisionId: string | null;
+  record: Note | NoteType;
+}
+export interface LocalMeta { id: string; value: string }
+
+// The callback may only await storage operations, never network or timers.
+// Both adapters commit all four stores together or roll everything back.
+export interface LocalTransaction {
+  getNote(id: string): Promise<Note | undefined>;
+  listNotes(): Promise<Note[]>;
+  putNote(note: Note): Promise<void>;
+  getType(id: string): Promise<NoteType | undefined>;
+  listTypes(): Promise<NoteType[]>;
+  putType(type: NoteType): Promise<void>;
+  listOperations(): Promise<ChangeOperation[]>;
+  addOperation(operation: ChangeOperation): Promise<void>;
+  getMeta(id: string): Promise<string | undefined>;
+  putMeta(id: string, value: string): Promise<void>;
+}
+export interface LocalStore {
+  readonly kind: 'IndexedDB' | 'SQLite';
+  transaction<T>(work: (tx: LocalTransaction) => Promise<T>): Promise<T>;
+  close(): Promise<void>;
+}
