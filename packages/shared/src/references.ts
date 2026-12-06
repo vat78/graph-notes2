@@ -145,9 +145,10 @@ export function referenceSearch(
         .filter((t) => t.referenceable && !t.deletedAt && t.searchSymbol)
         .map((t) => t.searchSymbol),
     ),
-  ].sort((a, b) => b.length - a.length);
-  for (const symbol of symbols) {
-    const start = prefix.lastIndexOf(symbol);
+  ]
+    .map((symbol) => ({ symbol, start: prefix.lastIndexOf(symbol) }))
+    .sort((a, b) => b.start - a.start || b.symbol.length - a.symbol.length);
+  for (const { symbol, start } of symbols) {
     if (start < 0 || (start > 0 && !/\s|[([{]/.test(text[start - 1])) || escaped(text, start))
       continue;
     const query = prefix.slice(start + symbol.length);

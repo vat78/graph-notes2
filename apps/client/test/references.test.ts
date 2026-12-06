@@ -52,6 +52,53 @@ test('HTML only recognizes text, excluding code/pre, attributes, comments and ra
   assert.deepEqual(ids('<pre>[[unclosed]]', 'html'), []);
 });
 
+test('search chooses the nearest trigger regardless of type order or symbol length', async () => {
+  const store = new IndexedDbStore(`reference-triggers-${crypto.randomUUID()}`);
+  try {
+    const service = new LocalNotes(store);
+    await service.initialize();
+    const data = await service.snapshot();
+    const user = { ...data.notes.find((n) => n.typeId === TYPE_USER)!, title: 'Иван' };
+    const task = { ...data.notes.find((n) => n.typeId === TYPE_TASK)!, title: 'Проверить' };
+    const notes = [user, task];
+    for (const types of [data.types, data.types.slice().reverse()]) {
+      for (const format of ['plain', 'markdown', 'html'] as const) {
+        for (const [prefix, target] of [
+          ['@ив #пр', task],
+          ['#пр @ив', user],
+        ] as const) {
+          const search = referenceSearch(`${prefix} хвост`, format, prefix.length, notes, types);
+          assert.deepEqual(search, {
+            start: 4,
+            end: prefix.length,
+            candidates: [target],
+          });
+        }
+      }
+      const longerEarlier = types.map((t) =>
+        t.id === TYPE_USER ? { ...t, searchSymbol: '@@' } : t,
+      );
+      assert.deepEqual(referenceSearch('@@ив #пр', 'plain', 8, notes, longerEarlier), {
+        start: 5,
+        end: 8,
+        candidates: [task],
+      });
+      const overlapping = types.map((t) => ({
+        ...t,
+        searchSymbol: t.id === TYPE_TASK ? '#п' : '#',
+      }));
+      assert.deepEqual(referenceSearch('#провер', 'plain', 7, notes, overlapping), {
+        start: 0,
+        end: 7,
+        candidates: [task],
+      });
+    }
+  } finally {
+    await store.close();
+    await store.db.delete();
+  }
+});
+
 test('search combines referenceable types sharing a symbol, resolves current titles and guards literal contexts', async () => {
   const store = new IndexedDbStore(`reference-search-${crypto.randomUUID()}`);
   try {
