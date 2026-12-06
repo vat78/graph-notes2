@@ -6,6 +6,7 @@ import './style.css';
 import { LocalWorkspace } from './LocalWorkspace';
 
 function App() {
+  const [view, setView] = useState<'tasks' | 'records'>('tasks');
   const [address, setAddress] = useState(
     localStorage.getItem('serverAddress') ??
       import.meta.env.VITE_API_URL ??
@@ -42,33 +43,70 @@ function App() {
     }
   }
   return (
-    <main>
-      <p className="eyebrow">Технический прототип · этап 2</p>
+    <main className={view === 'tasks' ? 'task-screen' : undefined}>
+      {view === 'records' && <p className="eyebrow">Технический прототип · этап 2</p>}
       <h1>Мои заметки</h1>
-      <p>Записи сохраняются на устройстве и доступны без связи с сервером.</p>
-      <p className="platform">
-        Клиент: {Capacitor.getPlatform() === 'android' ? 'Android' : 'браузер'}
-      </p>
+      {view === 'records' && (
+        <>
+          <p>Записи сохраняются на устройстве и доступны без связи с сервером.</p>
+          <p className="platform">
+            Клиент: {Capacitor.getPlatform() === 'android' ? 'Android' : 'браузер'}
+          </p>
+        </>
+      )}
+      <div role="tablist" aria-label="Разделы приложения" className="app-tabs">
+        {(['tasks', 'records'] as const).map((tab) => (
+          <button
+            key={tab}
+            type="button"
+            role="tab"
+            id={`tab-${tab}`}
+            aria-selected={view === tab}
+            aria-controls={`panel-${tab}`}
+            tabIndex={view === tab ? 0 : -1}
+            onClick={() => setView(tab)}
+            onKeyDown={(event) => {
+              if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+              event.preventDefault();
+              const next =
+                event.key === 'Home'
+                  ? 'tasks'
+                  : event.key === 'End'
+                    ? 'records'
+                    : view === 'tasks'
+                      ? 'records'
+                      : 'tasks';
+              setView(next);
+              document.getElementById(`tab-${next}`)?.focus();
+            }}
+          >
+            {tab === 'tasks' ? 'Список задач' : 'Записи'}
+          </button>
+        ))}
+      </div>
       <LocalWorkspace
+        view={view}
         address={address}
         onAddressChange={(value) => {
           setAddress(value);
           localStorage.setItem('serverAddress', value);
         }}
       />
-      <details className="connection">
-        <summary>Проверка соединения с сервером</summary>
-        <form onSubmit={check}>
-          <button disabled={pending}>{pending ? 'Подключение…' : 'Проверить соединение'}</button>
-        </form>
-        <div className={result ? (result.ok ? 'result success' : 'result error') : 'result'}>
-          <output aria-live="polite">{result?.text}</output>
-        </div>
-        <p className="hint">
-          На телефоне используйте адрес компьютера в общей Wi-Fi сети или USB-подключение через adb
-          reverse.
-        </p>
-      </details>
+      {view === 'records' && (
+        <details className="connection">
+          <summary>Проверка соединения с сервером</summary>
+          <form onSubmit={check}>
+            <button disabled={pending}>{pending ? 'Подключение…' : 'Проверить соединение'}</button>
+          </form>
+          <div className={result ? (result.ok ? 'result success' : 'result error') : 'result'}>
+            <output aria-live="polite">{result?.text}</output>
+          </div>
+          <p className="hint">
+            На телефоне используйте адрес компьютера в общей Wi-Fi сети или USB-подключение через
+            adb reverse.
+          </p>
+        </details>
+      )}
     </main>
   );
 }

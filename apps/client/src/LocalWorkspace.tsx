@@ -13,6 +13,7 @@ import { openLocalNotes } from './storage/open';
 import { compareNotesNewestFirst } from './note-order';
 import { ReferenceEditor } from './ReferenceEditor';
 import { ReferenceText } from './ReferenceText';
+import { TaskList } from './TaskList';
 
 let opening: Promise<LocalNotes> | undefined;
 type Snapshot = Awaited<ReturnType<LocalNotes['snapshot']>>;
@@ -26,9 +27,11 @@ const newType = (): TypeInput => ({
   fields: [],
 });
 export function LocalWorkspace({
+  view,
   address,
   onAddressChange,
 }: {
+  view: 'tasks' | 'records';
   address: string;
   onAddressChange: (value: string) => void;
 }) {
@@ -106,8 +109,8 @@ export function LocalWorkspace({
   };
   const type = data?.types.find((t) => t.id === draft.typeId);
   return (
-    <section aria-labelledby="local-title">
-      <h2 id="local-title">Локальные записи</h2>
+    <section role="tabpanel" id={`panel-${view}`} aria-labelledby={`tab-${view}`}>
+      {view === 'records' && <h2>Локальные записи</h2>}
       {error && (
         <p role="alert" className="result error">
           {error}
@@ -119,6 +122,8 @@ export function LocalWorkspace({
             ? 'Перезапустите приложение, чтобы повторить открытие хранилища.'
             : 'Открытие хранилища…'}
         </p>
+      ) : view === 'tasks' ? (
+        <TaskList notes={data.notes} />
       ) : (
         <>
           <p className="hint">Хранилище: {service.store.kind} · Пользователь прототипа</p>
