@@ -5,8 +5,11 @@ import { isHealthResponse } from '@my-notes/shared/health';
 import './style.css';
 import { LocalWorkspace } from './LocalWorkspace';
 
+const views = ['tasks', 'projects', 'records'] as const;
+const viewLabels = { tasks: 'Список задач', projects: 'Проекты', records: 'Записи' };
+
 function App() {
-  const [view, setView] = useState<'tasks' | 'records'>('tasks');
+  const [view, setView] = useState<(typeof views)[number]>('tasks');
   const [address, setAddress] = useState(
     localStorage.getItem('serverAddress') ??
       import.meta.env.VITE_API_URL ??
@@ -43,7 +46,7 @@ function App() {
     }
   }
   return (
-    <main className={view === 'tasks' ? 'task-screen' : undefined}>
+    <main className={view !== 'records' ? 'task-screen' : undefined}>
       {view === 'records' && <p className="eyebrow">Технический прототип · этап 2</p>}
       <h1>Мои заметки</h1>
       {view === 'records' && (
@@ -55,7 +58,7 @@ function App() {
         </>
       )}
       <div role="tablist" aria-label="Разделы приложения" className="app-tabs">
-        {(['tasks', 'records'] as const).map((tab) => (
+        {views.map((tab, index) => (
           <button
             key={tab}
             type="button"
@@ -73,14 +76,15 @@ function App() {
                   ? 'tasks'
                   : event.key === 'End'
                     ? 'records'
-                    : view === 'tasks'
-                      ? 'records'
-                      : 'tasks';
+                    : views[
+                        (index + (event.key === 'ArrowRight' ? 1 : -1) + views.length) %
+                          views.length
+                      ]!;
               setView(next);
               document.getElementById(`tab-${next}`)?.focus();
             }}
           >
-            {tab === 'tasks' ? 'Список задач' : 'Записи'}
+            {viewLabels[tab]}
           </button>
         ))}
       </div>

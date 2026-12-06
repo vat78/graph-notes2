@@ -2,6 +2,7 @@ import { TYPE_TASK } from '@my-notes/shared/local-notes';
 import type { Note } from '@my-notes/shared/notes';
 
 export type TaskPeriod = 'today' | 'week' | 'month' | 'undated' | 'all';
+export type TaskFilters = { period: TaskPeriod; showCompleted: boolean; authorId: string };
 
 export function taskDueDate(task: Note): string | undefined {
   const value = task.fieldValues['field-due-date'];
@@ -12,14 +13,14 @@ function localDate(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
-export function selectTasks(
-  notes: Note[],
-  filters: { period: TaskPeriod; showCompleted: boolean; authorId: string },
-  now: Date,
-): Note[] {
+export function selectTasks(notes: Note[], filters: TaskFilters, now: Date): Note[] {
   const tasks = notes.filter((note) => note.typeId === TYPE_TASK && !note.deletedAt);
   // Determine leaves before applying filters: even a completed child hides its parent.
   const parents = new Set(tasks.map((task) => task.parentId).filter(Boolean));
+  return filterTasks(tasks, filters, now).filter((task) => !parents.has(task.id));
+}
+
+export function filterTasks(notes: Note[], filters: TaskFilters, now: Date): Note[] {
   const today = localDate(now);
   const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
@@ -27,9 +28,9 @@ export function selectTasks(
   sunday.setDate(sunday.getDate() + 6);
   const startOfWeek = localDate(monday);
   const endOfWeek = localDate(sunday);
-  return tasks
+  return notes
     .filter((task) => {
-      if (parents.has(task.id)) return false;
+      if (task.typeId !== TYPE_TASK || task.deletedAt) return false;
       if (!filters.showCompleted && task.fieldValues['field-closed'] === true) return false;
       if (filters.authorId && task.authorId !== filters.authorId) return false;
       const due = taskDueDate(task);

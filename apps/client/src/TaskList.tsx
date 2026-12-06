@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
 import { TYPE_USER } from '@my-notes/shared/local-notes';
 import type { Note } from '@my-notes/shared/notes';
-import { selectTasks, taskDueDate, type TaskPeriod } from './task-list';
+import { selectTasks, type TaskPeriod } from './task-list';
+import { projectTree } from './project-tree';
+import { ProjectTree } from './ProjectTree';
+import { TaskRow } from './TaskRow';
 
 import { TaskIcon } from './TaskIcon';
 
@@ -17,12 +20,20 @@ export function TaskList({
   notes,
   selectedId,
   onSelect,
+  tree = false,
+  onCreateProject,
+  expanded,
+  onToggle,
 }: {
   notes: Note[];
   selectedId?: string;
   onSelect: (id: string) => void;
+  tree?: boolean;
+  onCreateProject?: () => void;
+  expanded: ReadonlySet<string>;
+  onToggle: (id: string) => void;
 }) {
-  const [period, setPeriod] = useState<TaskPeriod>('week');
+  const [period, setPeriod] = useState<TaskPeriod>(tree ? 'all' : 'week');
   const [showCompleted, setShowCompleted] = useState(false);
   const [authorId, setAuthorId] = useState('');
   const [now, setNow] = useState(() => new Date());
@@ -47,27 +58,31 @@ export function TaskList({
   const authors = notes
     .filter((note) => note.typeId === TYPE_USER && !note.deletedAt)
     .sort((a, b) => (a.title ?? '').localeCompare(b.title ?? '', 'ru'));
-  const tasks = selectTasks(notes, { period, showCompleted, authorId }, now);
+  const filters = { period: tree ? ('all' as const) : period, showCompleted, authorId };
+  const tasks = selectTasks(notes, filters, now);
+  const branches = tree ? projectTree(notes, filters, now) : [];
   const authorLabel = authors.find((author) => author.id === authorId)?.title ?? 'Все авторы';
   return (
     <>
       <fieldset className="task-filters" aria-label="Фильтры задач">
-        <label className="task-filter" title="По дате">
-          <TaskIcon kind="calendar" />
-          <span>{periodLabels[period]}</span>
-          <TaskIcon kind="down" />
-          <select
-            aria-label="По дате"
-            value={period}
-            onChange={(event) => setPeriod(event.target.value as TaskPeriod)}
-          >
-            <option value="today">Сегодня</option>
-            <option value="week">На этой неделе</option>
-            <option value="month">В этом месяце</option>
-            <option value="undated">Без даты</option>
-            <option value="all">Все</option>
-          </select>
-        </label>
+        {!tree && (
+          <label className="task-filter" title="По дате">
+            <TaskIcon kind="calendar" />
+            <span>{periodLabels[period]}</span>
+            <TaskIcon kind="down" />
+            <select
+              aria-label="По дате"
+              value={period}
+              onChange={(event) => setPeriod(event.target.value as TaskPeriod)}
+            >
+              <option value="today">Сегодня</option>
+              <option value="week">На этой неделе</option>
+              <option value="month">В этом месяце</option>
+              <option value="undated">Без даты</option>
+              <option value="all">Все</option>
+            </select>
+          </label>
+        )}
         <label
           className="task-filter"
           title={`По автору: ${authorLabel}`}
@@ -99,36 +114,40 @@ export function TaskList({
         >
           <TaskIcon kind="done" />
         </button>
+        {tree && (
+          <button
+            type="button"
+            className="task-completed-filter project-add"
+            aria-label="Добавить проект"
+            title="Добавить проект"
+            onClick={onCreateProject}
+          >
+            <TaskIcon kind="add" />
+          </button>
+        )}
       </fieldset>
-      {tasks.length ? (
+      {tree ? (
+        branches.length ? (
+          <ProjectTree
+            branches={branches}
+            selectedId={selectedId}
+            onSelect={onSelect}
+            expanded={expanded}
+            onToggle={onToggle}
+          />
+        ) : (
+          <p className="task-empty">Нет задач по выбранным фильтрам.</p>
+        )
+      ) : tasks.length ? (
         <ul className="task-list">
-          {tasks.map((task) => {
-            const due = taskDueDate(task);
-            const completed = task.fieldValues['field-closed'] === true;
-            return (
-              <li key={task.id} className={completed ? 'task-completed' : undefined}>
-                <button
-                  type="button"
-                  className="task-row"
-                  aria-current={selectedId === task.id ? 'true' : undefined}
-                  onClick={() => onSelect(task.id)}
-                >
-                  <span className="task-avatar" aria-hidden="true">
-                    <TaskIcon kind={completed ? 'done' : 'task'} />
-                  </span>
-                  <span className="task-title">{task.title}</span>
-                  <span className="task-date">
-                    {due ? (
-                      <time dateTime={due}>{due.split('-').reverse().join('.')}</time>
-                    ) : (
-                      'Без даты'
-                    )}
-                  </span>
-                  {completed && <span className="sr-only">Завершена</span>}
-                </button>
-              </li>
-            );
-          })}
+          {tasks.map((task) => (
+            <li
+              key={task.id}
+              className={task.fieldValues['field-closed'] === true ? 'task-completed' : undefined}
+            >
+              <TaskRow task={task} selectedId={selectedId} onSelect={onSelect} />
+            </li>
+          ))}
         </ul>
       ) : (
         <p className="task-empty">Нет задач по выбранным фильтрам.</p>

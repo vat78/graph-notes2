@@ -32,10 +32,10 @@ export function LocalWorkspace({
   onAddressChange,
   onViewChange,
 }: {
-  view: 'tasks' | 'records';
+  view: 'tasks' | 'projects' | 'records';
   address: string;
   onAddressChange: (value: string) => void;
-  onViewChange: (view: 'tasks' | 'records') => void;
+  onViewChange: (view: 'tasks' | 'projects' | 'records') => void;
 }) {
   const [service, setService] = useState<LocalNotes>();
   const [data, setData] = useState<Snapshot>();
@@ -136,8 +136,10 @@ export function LocalWorkspace({
             ? 'Перезапустите приложение, чтобы повторить открытие хранилища.'
             : 'Открытие хранилища…'}
         </p>
-      ) : view === 'tasks' ? (
+      ) : view !== 'records' ? (
         <TaskWorkspace
+          key={view}
+          tree={view === 'projects'}
           notes={data.notes}
           types={data.types}
           references={data.references}

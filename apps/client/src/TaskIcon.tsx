@@ -1,9 +1,20 @@
 export function TaskIcon({
   kind,
 }: {
-  kind: 'calendar' | 'author' | 'done' | 'task' | 'down' | 'back' | 'edit' | 'send' | 'circle';
+  kind:
+    | 'calendar'
+    | 'author'
+    | 'done'
+    | 'task'
+    | 'down'
+    | 'back'
+    | 'edit'
+    | 'send'
+    | 'circle'
+    | 'add';
 }) {
   const paths = {
+    add: 'M12 5v14M5 12h14',
     calendar: 'M8 2v4m8-4v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14H3V6a2 2 0 0 1 2-2Zm3 10h2m4 0h2m-8 4h2',
     author: 'M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2a8 8 0 0 1 16 0v2',
     done: 'm7 12 3 3 7-7M21 12a9 9 0 1 1-5-8',

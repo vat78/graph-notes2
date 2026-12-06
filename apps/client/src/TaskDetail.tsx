@@ -30,6 +30,7 @@ export function TaskDetail({
   service,
   onChange,
   onBack,
+  onCreateSubtask,
   onOpenReference,
   text,
   onTextChange,
@@ -45,6 +46,7 @@ export function TaskDetail({
   service: LocalNotes;
   onChange: () => Promise<void>;
   onBack: () => void;
+  onCreateSubtask: () => void;
   onOpenReference: (note: Note) => void;
   text: string;
   onTextChange: (text: string) => void;
@@ -191,6 +193,12 @@ export function TaskDetail({
           <TaskIcon kind="edit" />
         </button>
       </header>
+      <div className="task-detail-actions">
+        <button type="button" className="secondary" onClick={onCreateSubtask} disabled={saving}>
+          <TaskIcon kind="add" />
+          Добавить подзадачу
+        </button>
+      </div>
       {editing && (
         <form
           className="task-edit"

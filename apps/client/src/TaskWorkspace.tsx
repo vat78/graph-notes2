@@ -3,6 +3,7 @@ import { TYPE_TASK, type LocalNotes } from '@my-notes/shared/local-notes';
 import type { Note, NoteReference, NoteType } from '@my-notes/shared/notes';
 import { TaskList } from './TaskList';
 import { TaskDetail } from './TaskDetail';
+import { TaskCreateDialog } from './TaskCreateDialog';
 import { taskFeed } from './task-feed';
 import { emptyTaskComposer, taskComposers } from './task-composer';
 
@@ -13,6 +14,7 @@ export function TaskWorkspace({
   service,
   onChange,
   onShowRecord,
+  tree = false,
 }: {
   notes: Note[];
   types: NoteType[];
@@ -20,8 +22,11 @@ export function TaskWorkspace({
   service: LocalNotes;
   onChange: () => Promise<void>;
   onShowRecord: (note: Note) => void;
+  tree?: boolean;
 }) {
   const [selectedId, setSelectedId] = useState<string>();
+  const [creating, setCreating] = useState<{ parent?: Note }>();
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [composers, dispatch] = useReducer(taskComposers, {});
   const sendingTasks = useRef(new Set<string>());
   const task = notes.find(
@@ -62,8 +67,42 @@ export function TaskWorkspace({
   }, [task]);
   return (
     <div className="task-layout" data-open={!!task}>
+      {creating && (
+        <TaskCreateDialog
+          parent={creating.parent}
+          service={service}
+          onCancel={() => setCreating(undefined)}
+          onSaved={async (created) => {
+            await onChange();
+            const ancestors = new Set<string>();
+            let parentId = created.parentId;
+            while (parentId && !ancestors.has(parentId)) {
+              ancestors.add(parentId);
+              parentId = notes.find((note) => note.id === parentId)?.parentId;
+            }
+            setExpanded((current) => new Set([...current, ...ancestors]));
+            setSelectedId(created.id);
+            setCreating(undefined);
+          }}
+        />
+      )}
       <div className="task-sidebar">
-        <TaskList notes={notes} selectedId={task?.id} onSelect={setSelectedId} />
+        <TaskList
+          notes={notes}
+          selectedId={task?.id}
+          onSelect={setSelectedId}
+          tree={tree}
+          onCreateProject={() => setCreating({})}
+          expanded={expanded}
+          onToggle={(id) =>
+            setExpanded((current) => {
+              const next = new Set(current);
+              if (next.has(id)) next.delete(id);
+              else next.add(id);
+              return next;
+            })
+          }
+        />
       </div>
       <div className="task-detail-pane">
         {task ? (
@@ -76,6 +115,7 @@ export function TaskWorkspace({
             service={service}
             onChange={onChange}
             onBack={() => setSelectedId(undefined)}
+            onCreateSubtask={() => setCreating({ parent: task })}
             text={composer.text}
             composerVersion={composer.version}
             sending={composer.sending}

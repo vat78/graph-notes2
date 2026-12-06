@@ -140,6 +140,30 @@ main.task-screen {
   overflow-y: auto;
   flex-shrink: 0;
 }
+.task-detail-actions {
+  padding: 8px 16px;
+  flex-shrink: 0;
+  border-bottom: 1px solid #e5ebe8;
+}
+.task-detail-actions button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: auto;
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+.task-completed-filter.project-add {
+  margin-left: auto;
+  background: #205b48;
+  color: white;
+}
+.task-create-dialog fieldset {
+  border: 0;
+  padding: 0;
+}
 .task-edit-actions {
   display: flex;
   gap: 8px;
@@ -480,6 +504,42 @@ main.task-screen {
   text-align: center;
   color: #7a8982;
   font-size: 14px;
+}
+.project-tree {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.project-tree .project-tree {
+  margin-left: 16px;
+  border-left: 1px solid #e5ebe8;
+}
+.project-row {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid #edf0ee;
+}
+.project-toggle,
+.project-leaf {
+  display: grid;
+  place-items: center;
+  flex: 0 0 40px;
+  width: 40px;
+  height: 44px;
+  padding: 0;
+  background: transparent;
+  color: #426d59;
+}
+.project-toggle svg {
+  transform: rotate(-90deg);
+}
+.project-toggle[aria-expanded='true'] svg {
+  transform: none;
+}
+.project-task {
+  grid-template-columns: minmax(0, 1fr) auto;
+  flex: 1;
+  min-width: 0;
 }
 .sr-only {
   position: absolute;
