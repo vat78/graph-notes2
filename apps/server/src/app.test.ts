@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createApp } from './app.js';
 
 test('health returns the shared protocol and permits the Android origin', async () => {
-  const app = createApp();
+  const app = createApp({ databasePath: ':memory:' });
   try {
     const response = await app.inject({
       method: 'GET',

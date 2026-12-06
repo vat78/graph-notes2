@@ -63,6 +63,7 @@ export interface LocalTransaction {
   putType(type: NoteType): Promise<void>;
   listOperations(): Promise<ChangeOperation[]>;
   addOperation(operation: ChangeOperation): Promise<void>;
+  deleteOperation(id: string): Promise<void>;
   getMeta(id: string): Promise<string | undefined>;
   putMeta(id: string, value: string): Promise<void>;
 }

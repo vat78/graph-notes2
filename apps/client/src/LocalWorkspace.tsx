@@ -7,6 +7,8 @@ import {
   type TypeInput,
 } from '@my-notes/shared/local-notes';
 import type { FieldValue, Note } from '@my-notes/shared/notes';
+import { SyncClient } from '@my-notes/shared/sync';
+import { httpTransport } from './sync-transport';
 import { openLocalNotes } from './storage/open';
 import { compareNotesNewestFirst } from './note-order';
 import { ReferenceEditor } from './ReferenceEditor';
@@ -23,7 +25,13 @@ const newType = (): TypeInput => ({
   searchSymbol: '#',
   fields: [],
 });
-export function LocalWorkspace() {
+export function LocalWorkspace({
+  address,
+  onAddressChange,
+}: {
+  address: string;
+  onAddressChange: (value: string) => void;
+}) {
   const [service, setService] = useState<LocalNotes>();
   const [data, setData] = useState<Snapshot>();
   const [error, setError] = useState('');
@@ -113,11 +121,57 @@ export function LocalWorkspace() {
         </p>
       ) : (
         <>
-          <p className="hint">
-            Хранилище: {service.store.kind} · Пользователь прототипа · Без отправки на сервер
-          </p>
+          <p className="hint">Хранилище: {service.store.kind} · Пользователь прототипа</p>
           <p>
-            В очереди: <strong>{data.operations.length}</strong> · Не синхронизировано
+            В очереди: <strong>{data.operations.length}</strong> ·{' '}
+            {data.operations.length ? 'Не синхронизировано' : 'Синхронизировано'}
+          </p>
+          <label>
+            Адрес сервера
+            <input
+              aria-label="Адрес сервера"
+              type="url"
+              value={address}
+              disabled={busy}
+              onChange={(event) => onAddressChange(event.target.value)}
+              spellCheck={false}
+              autoCapitalize="none"
+            />
+          </label>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              setError('');
+              setStatus('');
+              void (async () => {
+                let succeeded = false;
+                try {
+                  const transport = await httpTransport(service.store, address);
+                  await new SyncClient(service.store, transport).run();
+                  succeeded = true;
+                } catch (reason) {
+                  setError(reason instanceof Error ? reason.message : String(reason));
+                } finally {
+                  try {
+                    setData(await service.snapshot());
+                    if (succeeded) setStatus('Обмен завершён.');
+                  } catch (reason) {
+                    setError(reason instanceof Error ? reason.message : String(reason));
+                  } finally {
+                    setBusy(false);
+                  }
+                }
+              })();
+            }}
+          >
+            {busy ? 'Обработка…' : 'Синхронизировать'}
+          </button>
+          <p className="hint">
+            Последний обмен:{' '}
+            {data.lastSync ? new Date(data.lastSync).toLocaleString() : 'ещё не выполнялся'} ·
+            Позиция: {data.cursor}
           </p>
           <form
             onSubmit={(event: FormEvent) => {
@@ -294,7 +348,10 @@ export function LocalWorkspace() {
                 >
                   <p className="hint">
                     {noteType?.icon} {noteType?.name} · {new Date(note.timestamp).toLocaleString()}{' '}
-                    · Не синхронизировано
+                    ·{' '}
+                    {data.operations.some((op) => op.entity === 'note' && op.entityId === note.id)
+                      ? 'Не синхронизировано'
+                      : 'Синхронизировано'}
                   </p>
                   {note.title && <h3>{note.title}</h3>}
                   <p>
@@ -317,6 +374,23 @@ export function LocalWorkspace() {
                       onClick={() => edit(note)}
                     >
                       Редактировать{note.title ? `: ${note.title}` : ''}
+                    </button>
+                  )}
+                  {note.typeId !== TYPE_TECHNICAL && (
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={busy}
+                      onClick={() =>
+                        void save(
+                          () => service.deleteNote(note.id),
+                          () => {
+                            if (editing === note.id) resetNote();
+                          },
+                        )
+                      }
+                    >
+                      Удалить{note.title ? `: ${note.title}` : ''}
                     </button>
                   )}
                 </li>

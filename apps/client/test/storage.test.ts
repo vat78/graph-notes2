@@ -235,6 +235,34 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
         ),
       );
     });
+    it('enforces deletion restrictions and atomically tombstones technical history', async () => {
+      const before = await service.snapshot();
+      await assert.rejects(service.deleteNote('task-demo'), /входящие ссылки/);
+      const parent = before.notes.find((n) => n.title === 'Родитель')!;
+      await assert.rejects(service.deleteNote(parent.id), /дочерние/);
+      await assert.rejects(service.deleteNote(DEMO_USER), /пользователь/);
+      assert.deepEqual(await service.snapshot(), before);
+      const target = await service.saveNote({
+        typeId: TYPE_TASK,
+        title: 'Удаляемая задача',
+        text: '',
+        textFormat: 'plain',
+      });
+      await service.saveNote({ ...target, title: 'Переименована перед удалением' }, target.id);
+      const saved = await service.snapshot();
+      const failing = new LocalNotes(store, () => saved.operations[0].operationId);
+      await assert.rejects(failing.deleteNote(target.id));
+      assert.deepEqual(await service.snapshot(), saved);
+      await service.deleteNote(target.id);
+      const after = await service.snapshot();
+      assert.ok(
+        !after.notes.some((n) => n.id === target.id || n.text.includes(`[[${target.id}]]`)),
+      );
+      const operations = after.operations.slice(saved.operations.length);
+      assert.equal(operations.length, 2);
+      assert.equal(operations.at(-1)!.entityId, target.id);
+      assert.ok(operations.every((op) => op.record.deletedAt === op.record.updatedAt));
+    });
     it('rolls back a note or type update and sequence if queue insertion fails', async () => {
       const original = await service.snapshot();
       // The queue's PK rejects the duplicate only after the record was written.

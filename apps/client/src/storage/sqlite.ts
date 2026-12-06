@@ -187,6 +187,9 @@ export class SqliteStore implements LocalStore {
               ],
             );
           },
+          deleteOperation: async (id) => {
+            await this.driver.run('DELETE FROM operations WHERE operationId = ?', [id]);
+          },
           getMeta: async (id) =>
             (await this.driver.query('SELECT value FROM meta WHERE id = ?', [id]))[0]?.value as
               | string

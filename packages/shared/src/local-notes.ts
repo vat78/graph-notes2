@@ -222,6 +222,8 @@ export class LocalNotes {
         (a, b) => a.sourceId.localeCompare(b.sourceId) || a.targetId.localeCompare(b.targetId),
       ),
       operations: (await tx.listOperations()).sort((a, b) => a.sequence - b.sequence),
+      cursor: (await tx.getMeta('syncCursor')) ?? '0',
+      lastSync: await tx.getMeta('lastSync'),
       deviceId: await tx.getMeta('deviceId'),
     }));
   }
@@ -367,6 +369,36 @@ export class LocalNotes {
           await this.technical(tx, stamp, `У [[${newParent}]] добавлена подзадача [[${note.id}]].`);
       }
       return note;
+    });
+  }
+
+  async deleteNote(id: string) {
+    return this.store.transaction(async (tx) => {
+      const note = (await tx.getNote(id)) ?? fail('Запись не найдена.');
+      if (note.deletedAt) fail('Запись уже удалена.');
+      if (id === DEMO_USER) fail('Тестовый пользователь нужен для работы прототипа.');
+      const notes = (await tx.listNotes()).filter((n) => !n.deletedAt);
+      if (notes.some((n) => n.parentId === id)) fail('У записи есть дочерние записи.');
+      const sources = new Set(
+        (await tx.listReferences()).filter((r) => r.targetId === id).map((r) => r.sourceId),
+      );
+      if (notes.some((n) => sources.has(n.id) && n.typeId !== TYPE_TECHNICAL))
+        fail('На запись есть входящие ссылки.');
+      const stamp = await this.stamp(tx, note);
+      for (const target of [
+        ...notes.filter((n) => n.id !== id && n.typeId === TYPE_TECHNICAL && sources.has(n.id)),
+        note,
+      ]) {
+        const deleted = {
+          ...target,
+          updatedAt: stamp.updatedAt,
+          updatedById: stamp.updatedById,
+          deviceId: stamp.deviceId,
+          deletedAt: stamp.updatedAt,
+        };
+        await tx.putNote(deleted);
+        await this.queue(tx, 'note', deleted);
+      }
     });
   }
 

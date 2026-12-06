@@ -6,7 +6,11 @@ import './style.css';
 import { LocalWorkspace } from './LocalWorkspace';
 
 function App() {
-  const [address, setAddress] = useState(import.meta.env.VITE_API_URL ?? 'http://localhost:3000');
+  const [address, setAddress] = useState(
+    localStorage.getItem('serverAddress') ??
+      import.meta.env.VITE_API_URL ??
+      'http://localhost:3000',
+  );
   const [pending, setPending] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   async function check(event: FormEvent) {
@@ -45,22 +49,16 @@ function App() {
       <p className="platform">
         Клиент: {Capacitor.getPlatform() === 'android' ? 'Android' : 'браузер'}
       </p>
-      <LocalWorkspace />
+      <LocalWorkspace
+        address={address}
+        onAddressChange={(value) => {
+          setAddress(value);
+          localStorage.setItem('serverAddress', value);
+        }}
+      />
       <details className="connection">
         <summary>Проверка соединения с сервером</summary>
         <form onSubmit={check}>
-          <label htmlFor="server">Адрес сервера</label>
-          <input
-            id="server"
-            type="url"
-            required
-            value={address}
-            disabled={pending}
-            onChange={(event) => setAddress(event.target.value)}
-            spellCheck={false}
-            autoCapitalize="none"
-            autoCorrect="off"
-          />
           <button disabled={pending}>{pending ? 'Подключение…' : 'Проверить соединение'}</button>
         </form>
         <div className={result ? (result.ok ? 'result success' : 'result error') : 'result'}>

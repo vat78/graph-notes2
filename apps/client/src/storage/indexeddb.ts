@@ -58,6 +58,9 @@ export class IndexedDbStore implements LocalStore {
           addOperation: async (operation) => {
             await operations.add(operation);
           },
+          deleteOperation: async (id) => {
+            await operations.delete(id);
+          },
           getMeta: async (id) => (await meta.get(id))?.value,
           putMeta: async (id, value) => {
             await meta.put({ id, value });

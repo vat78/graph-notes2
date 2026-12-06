@@ -1,0 +1,325 @@
+import type { ChangeOperation, LocalStore, LocalTransaction, Note, NoteType } from './notes.js';
+
+export interface ServerChange {
+  sequence: number;
+  entity: ChangeOperation['entity'];
+  record: Note | NoteType;
+}
+export type PushResult =
+  | { status: 'accepted'; change: ServerChange }
+  | { status: 'conflict'; current: Note | NoteType | null }
+  | { status: 'rejected'; message: string };
+export interface ChangePage {
+  changes: ServerChange[];
+  cursor: string;
+  hasMore: boolean;
+}
+export interface SyncTransport {
+  push(operation: ChangeOperation): Promise<PushResult>;
+  pull(cursor: string): Promise<ChangePage>;
+}
+const key = (entity: ChangeOperation['entity'], id: string) => `${entity}:${id}`;
+const sameEntity = (op: ChangeOperation, entity: ChangeOperation['entity'], id: string) =>
+  op.entity === entity && op.entityId === id;
+async function put(
+  tx: LocalTransaction,
+  entity: ChangeOperation['entity'],
+  record: Note | NoteType,
+) {
+  if (entity === 'note') await tx.putNote(record as Note);
+  else await tx.putType(record as NoteType);
+}
+
+// Only the seven original fixture creations may join an existing shared fixture.
+// Later edits and custom records always go through the normal revision check.
+function equivalentSeed(op: ChangeOperation, change: ServerChange) {
+  const ids = [
+    'type-note',
+    'type-user',
+    'type-task',
+    'type-technical',
+    'user-demo',
+    'task-demo',
+    'note-demo',
+  ];
+  if (op.sequence !== ids.indexOf(op.entityId) + 1 || op.baseRevisionId !== null) return false;
+  const content = (record: Note | NoteType) => {
+    const {
+      createdAt: _c,
+      updatedAt: _u,
+      deviceId: _d,
+      revisionId: _r,
+      timestamp: _t,
+      ...rest
+    } = record as Note;
+    return JSON.stringify(Object.entries(rest).sort(([a], [b]) => a.localeCompare(b)));
+  };
+  return content(op.record) === content(change.record);
+}
+
+const runningStores = new WeakSet<LocalStore>();
+export class SyncClient {
+  constructor(
+    private readonly store: LocalStore,
+    private readonly transport: SyncTransport,
+  ) {}
+
+  async run() {
+    if (runningStores.has(this.store)) throw new Error('Обмен уже выполняется.');
+    runningStores.add(this.store);
+    try {
+      await this.pull();
+      // Bound this run to the queue visible now; edits during sending wait for the next run.
+      const queue = await this.store.transaction((tx) => tx.listOperations());
+      for (const queued of queue.sort((a, b) => a.sequence - b.sequence)) {
+        const operation = await this.store.transaction(async (tx) => {
+          const saved = await tx.getMeta(`sending:${queued.operationId}`);
+          if (saved) return JSON.parse(saved) as ChangeOperation;
+          const chain = await tx.getMeta(`chain:${key(queued.entity, queued.entityId)}`);
+          const base = chain
+            ? (JSON.parse(chain) as {
+                bases: (string | null)[];
+                revision: string;
+                createdAt: string;
+              })
+            : undefined;
+          const baseRevisionId =
+            base && base.bases.includes(queued.baseRevisionId)
+              ? base.revision
+              : queued.baseRevisionId;
+          const sending = {
+            ...queued,
+            baseRevisionId,
+            record: {
+              ...queued.record,
+              createdAt: base?.createdAt ?? queued.record.createdAt,
+              revisionId: baseRevisionId,
+            },
+          };
+          await tx.putMeta(`sending:${queued.operationId}`, JSON.stringify(sending));
+          return sending;
+        });
+        const result = await this.transport.push(operation);
+        if (result.status !== 'accepted') {
+          await this.store.transaction((tx) =>
+            tx.putMeta(`problem:${key(queued.entity, queued.entityId)}`, JSON.stringify(result)),
+          );
+          throw new Error(
+            result.status === 'conflict'
+              ? 'Конфликт версий. Локальная очередь и серверный вариант сохранены; разрешение — на шаге 5.'
+              : result.message,
+          );
+        }
+        await this.store.transaction(async (tx) => {
+          const entityKey = key(queued.entity, queued.entityId);
+          const change = result.change;
+          if (
+            change.entity !== queued.entity ||
+            change.record.id !== queued.entityId ||
+            !change.record.revisionId
+          )
+            throw new Error('Сервер подтвердил другую запись.');
+          await tx.deleteOperation(queued.operationId);
+          await tx.putMeta(`sending:${queued.operationId}`, '');
+          const observed = Number((await tx.getMeta(`seen:${entityKey}`)) ?? '0');
+          const problem = await tx.getMeta(`problem:${entityKey}`);
+          const remote =
+            observed > change.sequence && problem
+              ? (JSON.parse(problem) as { current?: Note | NoteType }).current
+              : undefined;
+          await tx.putMeta(`seen:${entityKey}`, String(Math.max(observed, change.sequence)));
+          const priorChain = await tx.getMeta(`chain:${entityKey}`);
+          const bases: (string | null)[] = priorChain ? JSON.parse(priorChain).bases : [];
+          await tx.putMeta(
+            `chain:${entityKey}`,
+            JSON.stringify({
+              bases: [
+                ...new Set([
+                  ...bases,
+                  queued.baseRevisionId,
+                  operation.baseRevisionId,
+                  change.record.revisionId,
+                ]),
+              ],
+              revision: change.record.revisionId,
+              createdAt: change.record.createdAt,
+            }),
+          );
+          const pending = (await tx.listOperations()).some((op) =>
+            sameEntity(op, queued.entity, queued.entityId),
+          );
+          const current =
+            queued.entity === 'note'
+              ? await tx.getNote(queued.entityId)
+              : await tx.getType(queued.entityId);
+          await put(
+            tx,
+            queued.entity,
+            pending && current
+              ? {
+                  ...current,
+                  createdAt: change.record.createdAt,
+                  revisionId: change.record.revisionId,
+                }
+              : (remote ?? change.record),
+          );
+          if (!pending || !remote) await tx.putMeta(`problem:${entityKey}`, '');
+          if (!pending && remote) await tx.putMeta(`chain:${entityKey}`, '');
+        });
+      }
+      await this.pull();
+      await this.store.transaction((tx) => tx.putMeta('lastSync', new Date().toISOString()));
+    } finally {
+      runningStores.delete(this.store);
+    }
+  }
+
+  private async pull() {
+    let more = true;
+    while (more) {
+      const cursor = await this.store.transaction(
+        async (tx) => (await tx.getMeta('syncCursor')) ?? '0',
+      );
+      const page = await this.transport.pull(cursor);
+      if (
+        !/^\d+$/.test(page.cursor) ||
+        !Number.isSafeInteger(Number(page.cursor)) ||
+        page.changes.some(
+          (change, index) =>
+            change.sequence <= Number(index ? page.changes[index - 1].sequence : cursor) ||
+            change.sequence > Number(page.cursor),
+        ) ||
+        Number(page.cursor) !== Number(page.changes.at(-1)?.sequence ?? cursor) ||
+        Number(page.cursor) < Number(cursor) ||
+        (page.hasMore && Number(page.cursor) <= Number(cursor))
+      )
+        throw new Error('Сервер вернул неверную позицию чтения.');
+      await this.store.transaction(async (tx) => {
+        for (const change of page.changes) {
+          const entityKey = key(change.entity, change.record.id);
+          if (change.sequence <= Number((await tx.getMeta(`seen:${entityKey}`)) ?? '0')) continue;
+          let pending = (await tx.listOperations()).filter((op) =>
+            sameEntity(op, change.entity, change.record.id),
+          );
+          const first = pending.sort((a, b) => a.sequence - b.sequence)[0];
+          if (
+            first &&
+            !(await tx.getMeta(`sending:${first.operationId}`)) &&
+            equivalentSeed(first, change)
+          ) {
+            await tx.deleteOperation(first.operationId);
+            await tx.putMeta(
+              `chain:${entityKey}`,
+              JSON.stringify({
+                bases: [null, change.record.revisionId],
+                revision: change.record.revisionId,
+                createdAt: change.record.createdAt,
+              }),
+            );
+            pending = pending.filter((op) => op.operationId !== first.operationId);
+            if (pending.length) {
+              const current =
+                change.entity === 'note'
+                  ? await tx.getNote(change.record.id)
+                  : await tx.getType(change.record.id);
+              if (current)
+                await put(tx, change.entity, {
+                  ...current,
+                  createdAt: change.record.createdAt,
+                  revisionId: change.record.revisionId,
+                });
+            }
+          }
+          if (pending.length) {
+            await tx.putMeta(
+              `problem:${entityKey}`,
+              JSON.stringify({ status: 'conflict', current: change.record }),
+            );
+          } else {
+            await put(tx, change.entity, change.record);
+            if (!first) await tx.putMeta(`chain:${entityKey}`, '');
+          }
+          await tx.putMeta(`seen:${entityKey}`, String(change.sequence));
+        }
+        // The page, derived indexes and its cursor commit together.
+        await tx.putMeta('syncCursor', page.cursor);
+      });
+      more = page.hasMore;
+    }
+  }
+}
+
+export function isOperation(value: unknown): value is ChangeOperation {
+  if (!value || typeof value !== 'object') return false;
+  const op = value as ChangeOperation;
+  if (
+    !['note', 'noteType'].includes(op.entity) ||
+    typeof op.operationId !== 'string' ||
+    !op.operationId ||
+    typeof op.entityId !== 'string' ||
+    !op.entityId ||
+    !Number.isSafeInteger(op.sequence) ||
+    op.sequence < 1 ||
+    !(op.baseRevisionId === null || typeof op.baseRevisionId === 'string')
+  )
+    return false;
+  return (
+    isRecord(op.record, op.entity) &&
+    op.record.id === op.entityId &&
+    op.record.revisionId === op.baseRevisionId
+  );
+}
+export function isRecord(
+  value: unknown,
+  entity: ChangeOperation['entity'],
+): value is Note | NoteType {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const r = value as Note & NoteType;
+  if (
+    !['id', 'createdAt', 'updatedAt', 'updatedById', 'deviceId'].every(
+      (k) =>
+        typeof (value as Record<string, unknown>)[k] === 'string' &&
+        !!(value as Record<string, unknown>)[k],
+    ) ||
+    ![r.createdAt, r.updatedAt].every((v) => Number.isFinite(Date.parse(v))) ||
+    !(r.revisionId === null || typeof r.revisionId === 'string') ||
+    !(
+      r.deletedAt === null ||
+      (typeof r.deletedAt === 'string' && Number.isFinite(Date.parse(r.deletedAt)))
+    )
+  )
+    return false;
+  if (entity === 'note')
+    return (
+      typeof r.typeId === 'string' &&
+      typeof r.authorId === 'string' &&
+      typeof r.timestamp === 'string' &&
+      Number.isFinite(Date.parse(r.timestamp)) &&
+      typeof r.text === 'string' &&
+      ['plain', 'markdown', 'html'].includes(r.textFormat) &&
+      !!r.fieldValues &&
+      typeof r.fieldValues === 'object' &&
+      !Array.isArray(r.fieldValues) &&
+      (r.title === undefined || typeof r.title === 'string') &&
+      (r.parentId === undefined || r.parentId === null || typeof r.parentId === 'string')
+    );
+  return (
+    typeof r.name === 'string' &&
+    !!r.name.trim() &&
+    typeof r.color === 'string' &&
+    /^#[0-9a-f]{6}$/i.test(r.color) &&
+    typeof r.icon === 'string' &&
+    typeof r.referenceable === 'boolean' &&
+    typeof r.hierarchical === 'boolean' &&
+    typeof r.searchSymbol === 'string' &&
+    Array.isArray(r.fields) &&
+    r.fields.every(
+      (f) =>
+        f &&
+        typeof f.id === 'string' &&
+        typeof f.name === 'string' &&
+        typeof f.required === 'boolean' &&
+        ['string', 'number', 'boolean', 'date', 'datetime'].includes(f.valueType),
+    )
+  );
+}

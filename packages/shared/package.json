@@ -19,6 +19,10 @@
     "./health": {
       "types": "./src/health.ts",
       "default": "./dist/health.js"
+    },
+    "./sync": {
+      "types": "./src/sync.ts",
+      "default": "./dist/sync.js"
     }
   },
   "scripts": {
