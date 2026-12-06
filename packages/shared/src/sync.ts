@@ -18,6 +18,33 @@ export interface SyncTransport {
   push(operation: ChangeOperation): Promise<PushResult>;
   pull(cursor: string): Promise<ChangePage>;
 }
+export interface SyncIssue {
+  id: string;
+  operation: ChangeOperation;
+  local: Note | NoteType;
+  result: Exclude<PushResult, { status: 'accepted' }>;
+}
+
+// Prototype retention policy: immutable variants, no automatic pruning or merging.
+export async function readSyncIssues(tx: LocalTransaction): Promise<SyncIssue[]> {
+  return JSON.parse((await tx.getMeta('syncIssues')) || '[]');
+}
+async function retainIssue(
+  tx: LocalTransaction,
+  operation: ChangeOperation,
+  result: SyncIssue['result'],
+) {
+  const issues = await readSyncIssues(tx);
+  const variant = result.status === 'conflict' ? result.current?.revisionId : result.message;
+  const id = JSON.stringify([operation.operationId, result.status, variant]);
+  if (issues.some((issue) => issue.id === id)) return;
+  const local =
+    operation.entity === 'note'
+      ? await tx.getNote(operation.entityId)
+      : await tx.getType(operation.entityId);
+  issues.push({ id, operation, local: local ?? operation.record, result });
+  await tx.putMeta('syncIssues', JSON.stringify(issues));
+}
 const key = (entity: ChangeOperation['entity'], id: string) => `${entity}:${id}`;
 const sameEntity = (op: ChangeOperation, entity: ChangeOperation['entity'], id: string) =>
   op.entity === entity && op.entityId === id;
@@ -101,12 +128,20 @@ export class SyncClient {
         });
         const result = await this.transport.push(operation);
         if (result.status !== 'accepted') {
-          await this.store.transaction((tx) =>
-            tx.putMeta(`problem:${key(queued.entity, queued.entityId)}`, JSON.stringify(result)),
-          );
+          await this.store.transaction(async (tx) => {
+            await retainIssue(tx, operation, result);
+            const problemKey = `problem:${key(queued.entity, queued.entityId)}`;
+            const observed = await tx.getMeta(problemKey);
+            // A replayed conflict receipt can predate the latest pull. Keep both variants.
+            if (observed) {
+              const latest = JSON.parse(observed) as SyncIssue['result'];
+              await retainIssue(tx, operation, latest);
+            }
+            if (!observed) await tx.putMeta(problemKey, JSON.stringify(result));
+          });
           throw new Error(
             result.status === 'conflict'
-              ? 'Конфликт версий. Локальная очередь и серверный вариант сохранены; разрешение — на шаге 5.'
+              ? 'Конфликт версий. Откройте «Сбои и конфликты»: варианты и очередь сохранены.'
               : result.message,
           );
         }
@@ -231,10 +266,16 @@ export class SyncClient {
             }
           }
           if (pending.length) {
-            await tx.putMeta(
-              `problem:${entityKey}`,
-              JSON.stringify({ status: 'conflict', current: change.record }),
-            );
+            const result = { status: 'conflict' as const, current: change.record };
+            const issues = await readSyncIssues(tx);
+            if (
+              first &&
+              issues.some((issue) => issue.operation.operationId === first.operationId)
+            ) {
+              const sending = await tx.getMeta(`sending:${first.operationId}`);
+              await retainIssue(tx, sending ? JSON.parse(sending) : first, result);
+            }
+            await tx.putMeta(`problem:${entityKey}`, JSON.stringify(result));
           } else {
             await put(tx, change.entity, change.record);
             if (!first) await tx.putMeta(`chain:${entityKey}`, '');

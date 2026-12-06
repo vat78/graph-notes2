@@ -173,6 +173,49 @@ export function LocalWorkspace({
             {data.lastSync ? new Date(data.lastSync).toLocaleString() : 'ещё не выполнялся'} ·
             Позиция: {data.cursor}
           </p>
+          <details>
+            <summary>Сбои и конфликты ({data.syncIssues.length})</summary>
+            <p className="hint">
+              Варианты сохраняются на устройстве без автоматического слияния и очистки. Конфликт или
+              отказ останавливает отправку очереди. Выбор варианта и разрешение конфликтов появятся
+              на этапе 4.
+            </p>
+            {!data.syncIssues.length && <p>Сохранённых конфликтов и отказов нет.</p>}
+            {data.syncIssues.map((issue) => (
+              <article key={issue.id} className="sync-issue">
+                <h3>
+                  {issue.operation.entity === 'note' ? 'Запись' : 'Тип'}: {issue.operation.entityId}
+                </h3>
+                <p>
+                  {issue.result.status === 'conflict'
+                    ? 'Конфликт ревизий'
+                    : `Отказ сервера: ${issue.result.message}`}
+                  {' · '}
+                  {issue.pending ? 'Операция остаётся в очереди' : 'Сохранённый случай'}
+                </p>
+                <h4>Сейчас на устройстве</h4>
+                <p>{issue.currentLocal?.deletedAt ? 'Удалено локально' : 'Локальный вариант'}</p>
+                <pre>{JSON.stringify(issue.currentLocal ?? null, null, 2)}</pre>
+                <h4>Локальный вариант при обнаружении</h4>
+                <pre>{JSON.stringify(issue.local, null, 2)}</pre>
+                <h4>Отправленная операция</h4>
+                <pre>{JSON.stringify(issue.operation, null, 2)}</pre>
+                {issue.result.status === 'conflict' && (
+                  <>
+                    <h4>Сохранённый серверный вариант</h4>
+                    <p>
+                      {issue.result.current === null
+                        ? 'Записи на сервере не было'
+                        : issue.result.current.deletedAt
+                          ? 'Удалено на сервере'
+                          : 'Серверная ревизия'}
+                    </p>
+                    <pre>{JSON.stringify(issue.result.current, null, 2)}</pre>
+                  </>
+                )}
+              </article>
+            ))}
+          </details>
           <form
             onSubmit={(event: FormEvent) => {
               event.preventDefault();

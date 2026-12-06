@@ -152,7 +152,31 @@ export class SyncStore {
       }
       const previous = this.get(operation.entity, operation.entityId);
       let result: PushResult;
+      // The target deletion cascades first. A queued identical technical tombstone
+      // joins that committed event instead of conflicting or emitting another event.
+      const content = (record: Note | NoteType) =>
+        JSON.stringify(
+          Object.entries(record)
+            .filter(([name]) => name !== 'revisionId')
+            .sort(([a], [b]) => a.localeCompare(b)),
+        );
       if (
+        operation.entity === 'note' &&
+        (operation.record as Note).typeId === TYPE_TECHNICAL &&
+        operation.record.deletedAt &&
+        previous?.deletedAt &&
+        content(previous) === content(operation.record)
+      ) {
+        const event = this.db
+          .prepare(
+            "SELECT sequence FROM changes WHERE entity = ? AND json_extract(data, '$.id') = ? ORDER BY sequence DESC LIMIT 1",
+          )
+          .get(operation.entity, operation.entityId)!;
+        result = {
+          status: 'accepted',
+          change: { sequence: Number(event.sequence), entity: operation.entity, record: previous },
+        };
+      } else if (
         (previous?.revisionId ?? null) !== operation.baseRevisionId ||
         (!previous && operation.baseRevisionId !== null)
       ) {

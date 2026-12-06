@@ -6,52 +6,12 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { LocalNotes, TYPE_NOTE, TYPE_TASK } from '@my-notes/shared/local-notes';
-import {
-  SyncClient,
-  type PushResult,
-  type ServerChange,
-  type SyncTransport,
-} from '@my-notes/shared/sync';
-import type { LocalStore, ChangeOperation } from '@my-notes/shared/notes';
+import { SyncClient, type SyncTransport } from '@my-notes/shared/sync';
+import type { LocalStore } from '@my-notes/shared/notes';
 import { IndexedDbStore } from '../src/storage/indexeddb.ts';
 import { SqliteStore } from '../src/storage/sqlite.ts';
+import { ServerModel } from './sync-fixture.ts';
 
-// Protocol model for adapter tests; the real HTTP/SQLite server is tested in apps/server.
-class ServerModel implements SyncTransport {
-  changes: ServerChange[] = [];
-  receipts = new Map<string, PushResult>();
-  requests: ChangeOperation[] = [];
-  async push(op: ChangeOperation): Promise<PushResult> {
-    this.requests.push(structuredClone(op));
-    const receipt = this.receipts.get(op.operationId);
-    if (receipt) return structuredClone(receipt);
-    const current = this.changes.findLast(
-      (c) => c.entity === op.entity && c.record.id === op.entityId,
-    );
-    const result: PushResult =
-      (current?.record.revisionId ?? null) !== op.baseRevisionId
-        ? { status: 'conflict', current: current?.record ?? null }
-        : {
-            status: 'accepted',
-            change: {
-              sequence: this.changes.length + 1,
-              entity: op.entity,
-              record: { ...op.record, revisionId: `rev-${this.changes.length + 1}` },
-            },
-          };
-    if (result.status === 'accepted') this.changes.push(result.change);
-    this.receipts.set(op.operationId, result);
-    return structuredClone(result);
-  }
-  async pull(cursor: string) {
-    const changes = this.changes.filter((c) => c.sequence > Number(cursor)).slice(0, 3);
-    return structuredClone({
-      changes,
-      cursor: String(changes.at(-1)?.sequence ?? cursor),
-      hasMore: this.changes.length > Number(changes.at(-1)?.sequence ?? cursor),
-    });
-  }
-}
 for (const kind of ['IndexedDB', 'SQLite'] as const) {
   test(`${kind}: two clients exchange offline edits, deletions, cursors and stable retries after reopening`, async () => {
     const directory = await mkdtemp(join(tmpdir(), 'notes-sync-'));

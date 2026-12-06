@@ -8,6 +8,7 @@ import type {
   NoteType,
   Versioned,
 } from './notes.js';
+import { readSyncIssues } from './sync.js';
 
 export const TYPE_NOTE = 'type-note';
 export const TYPE_USER = 'type-user';
@@ -222,6 +223,18 @@ export class LocalNotes {
         (a, b) => a.sourceId.localeCompare(b.sourceId) || a.targetId.localeCompare(b.targetId),
       ),
       operations: (await tx.listOperations()).sort((a, b) => a.sequence - b.sequence),
+      syncIssues: await Promise.all(
+        (await readSyncIssues(tx)).map(async (issue) => ({
+          ...issue,
+          currentLocal:
+            issue.operation.entity === 'note'
+              ? await tx.getNote(issue.operation.entityId)
+              : await tx.getType(issue.operation.entityId),
+          pending: (await tx.listOperations()).some(
+            (op) => op.operationId === issue.operation.operationId,
+          ),
+        })),
+      ),
       cursor: (await tx.getMeta('syncCursor')) ?? '0',
       lastSync: await tx.getMeta('lastSync'),
       deviceId: await tx.getMeta('deviceId'),
@@ -386,8 +399,8 @@ export class LocalNotes {
         fail('На запись есть входящие ссылки.');
       const stamp = await this.stamp(tx, note);
       for (const target of [
-        ...notes.filter((n) => n.id !== id && n.typeId === TYPE_TECHNICAL && sources.has(n.id)),
         note,
+        ...notes.filter((n) => n.id !== id && n.typeId === TYPE_TECHNICAL && sources.has(n.id)),
       ]) {
         const deleted = {
           ...target,

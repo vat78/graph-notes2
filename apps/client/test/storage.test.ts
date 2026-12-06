@@ -260,7 +260,7 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
       );
       const operations = after.operations.slice(saved.operations.length);
       assert.equal(operations.length, 2);
-      assert.equal(operations.at(-1)!.entityId, target.id);
+      assert.equal(operations[0].entityId, target.id);
       assert.ok(operations.every((op) => op.record.deletedAt === op.record.updatedAt));
     });
     it('rolls back a note or type update and sequence if queue insertion fails', async () => {

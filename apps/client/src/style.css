@@ -169,6 +169,13 @@ summary {
   border-top: 1px solid #c4d6ce;
   margin-top: 30px;
 }
+.sync-issue {
+  border: 1px solid #c4d6ce;
+  border-radius: 12px;
+  padding: 14px;
+  margin: 14px 0;
+  overflow-wrap: anywhere;
+}
 
 .reference-search {
   position: fixed;
