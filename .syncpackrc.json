@@ -1,0 +1,12 @@
+{
+  "$schema": "./node_modules/syncpack/schema.json",
+  "source": ["package.json", "apps/*/package.json", "packages/*/package.json"],
+  "versionGroups": [
+    {
+      "label": "One version range per dependency across all workspaces",
+      "dependencies": ["**"],
+      "dependencyTypes": ["prod", "dev", "local"],
+      "preferVersion": "highestSemver"
+    }
+  ]
+}

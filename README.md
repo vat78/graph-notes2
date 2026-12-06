@@ -4,21 +4,51 @@
 
 ## Подготовка
 
-Нужны Node.js 22.12+ и npm. Для воспроизводимого запуска используйте Node.js 22.22.0 из `.node-version` и поставляемый с ним npm — ту же версию использует CI. Для Android — Android Studio и SDK, совместимые с установленным Capacitor; см. [требования Capacitor 8](https://capacitorjs.com/docs/v8/getting-started/environment-setup). Используйте JDK из Android Studio.
+Нужны Node.js 22.22.0 из `.node-version`, поставляемый с ним npm и [mise](https://mise.jdx.dev/getting-started.html) для security-инструментов. CI использует mise 2026.12.3. Для Android нужны JDK 21 и Android SDK 36; см. [требования Capacitor 8](https://capacitorjs.com/docs/v8/getting-started/environment-setup). На macOS можно использовать JDK из Android Studio.
 
 ```sh
 npm ci
-npm run quality
+mise trust mise.toml
+mise install --locked
 ```
+
+Правила работы для агентов: [AGENTS.md](AGENTS.md). Полный порядок проверок приведён ниже.
 
 ## Автоматические проверки
 
 [GitHub Actions](.github/workflows/ci.yml) запускается на каждый push, pull request и вручную через Actions → CI → Run workflow:
 
-- `Quality checks` — `npm ci`, затем `npm run quality`: проверка форматирования, lint, проверка типов, все автоматические тесты и сборка общих пакетов, сервера и веб-клиента.
+- `Quality checks` — `npm ci`, затем `npm run quality`: проверка форматирования, lint, согласованности версий, архитектуры зависимостей, неиспользуемого кода, типов, все автоматические тесты и сборка общих пакетов, сервера и веб-клиента.
 - `Android debug build` — сборка веб-клиента, синхронизация Capacitor и сборка Debug APK с Java 21 и Android SDK 36. Эмулятор и тесты на реальном телефоне в это задание не входят.
+- `Secrets and vulnerabilities` в отдельном [security workflow](.github/workflows/security.yml) — Betterleaks и OSV-Scanner на push, pull request, вручную и ежедневно в 09:00 по Москве.
 
-Локально те же проверки запускаются командой `npm run quality`. Сборка Android запускается отдельно командами из раздела ниже. Чтобы запретить слияние PR при ошибке CI, добавьте оба задания в обязательные проверки ветки на GitHub.
+Перед завершением изменений и созданием коммита выполните оба независимых блока:
+
+```sh
+# Проверки кода и security.
+npm run verify
+```
+
+```sh
+# Синхронизация Capacitor и сборка Android.
+npm run android:sync
+JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./apps/client/android/gradlew -p apps/client/android --no-daemon --console=plain assembleDebug
+```
+
+Для Android-команды на других системах задайте `JAVA_HOME` на свой JDK 21. Android SDK задаётся через `ANDROID_HOME` или `apps/client/android/local.properties`.
+
+`verify` последовательно запускает `quality` и `security`. Если `quality` завершился ошибкой, security-проверки ещё не запускались: выполните `npm run security` отдельно. Внутри `quality` команды также выполняются до первой ошибки; оставшиеся команды из скрипта `quality` в `package.json` запустите отдельно. Сбой одного блока не отменяет запуск независимых проверок. После исправления причины повторите затронутые проверки. В итоговом отчёте укажите результаты, ошибки и проверки, которые не удалось выполнить.
+
+Чтобы запретить слияние PR при ошибке CI, добавьте все три задания в обязательные проверки ветки на GitHub.
+
+| Команда            | Состав                                                                                           |
+| ------------------ | ------------------------------------------------------------------------------------------------ |
+| `npm run quality`  | Форматирование, lint, версии зависимостей, архитектура, неиспользуемый код, типы, тесты и сборка |
+| `npm run security` | Betterleaks и OSV-Scanner                                                                        |
+| `npm run verify`   | `quality`, затем `security`; сборка Android выполняется отдельно                                 |
+| `npm run check`    | TypeScript во всех workspaces                                                                    |
+| `npm test`         | Тесты IndexedDB, SQLite и сервера                                                                |
+| `npm run build`    | Сборка shared, сервера и веб-клиента                                                             |
 
 Oxlint проверяет TypeScript и React, включая правила hooks и доступности JSX. Предупреждения тоже завершают проверку ошибкой (`--deny-warnings`). oxfmt проверяет форматирование поддерживаемых исходников, конфигураций и документации. Настройки хранятся в `.oxlintrc.json` и `.oxfmtrc.json`, версии инструментов закреплены в `package.json` и `package-lock.json`.
 
@@ -28,6 +58,37 @@ npm run lint:fix      # применить безопасные исправле
 npm run format:check  # проверить форматирование без изменения файлов
 npm run format        # отформатировать файлы
 ```
+
+Дополнительные проверки входят в `npm run quality` и доступны отдельно:
+
+```sh
+npm run check:architecture  # dependency-cruiser: границы модулей и циклы
+npm run check:versions      # syncpack: одинаковые диапазоны версий во всех workspaces
+npm run check:unused        # Knip: неиспользуемые файлы, экспорты и зависимости
+```
+
+Правила `.dependency-cruiser.cjs` запрещают циклы и неразрешимые импорты, прямые зависимости между клиентом и сервером, а также импорт devDependencies из рабочего кода. Общий пакет `shared` не может импортировать код приложений, Node.js built-ins, React, Dexie и Capacitor. Проверка включает импорты типов и разрешает экспорты общего пакета в исходные TypeScript-файлы, поэтому предварительная сборка не нужна.
+
+`.syncpackrc.json` проверяет корневой пакет и все `apps/*` и `packages/*`. При расхождениях версии нужно согласовать в манифестах и обновить `package-lock.json`. `knip.json` включает проверку экспортов точек входа и подмодулей; workspaces, тесты и конфигурации Vite и Capacitor обнаруживаются автоматически. Автоматическое удаление через Knip не запускается.
+
+[Dependabot](.github/dependabot.yml) проверяет npm workspaces, Android Gradle и GitHub Actions по понедельникам в 10:00 по Москве. Обычные обновления задерживаются на 7 дней после публикации; обновления безопасности под эту задержку не попадают. Пакеты Capacitor и React сгруппированы, остальные npm и Gradle minor/patch-обновления объединяются в группы; другие major-обновления приходят отдельно. Обновления Actions также сгруппированы. Автоматическое слияние не настроено. Dependabot начнёт работать после попадания конфигурации в основную ветку GitHub.
+
+Версии Betterleaks 1.10.1 и OSV-Scanner 2.7.1 закреплены в `mise.toml`, URL и контрольные суммы для Linux x64 и macOS arm64 — в сгенерированном `mise.lock`.
+
+```sh
+npm run check:secrets          # история Git и текущие файлы проекта
+npm run check:vulnerabilities  # все npm workspaces, включая devDependencies
+npm run security              # обе security-проверки
+npm run verify                # проверки кода и security
+```
+
+Betterleaks проверяет всю доступную историю, включая merge-коммиты, затем текущие tracked и неигнорируемые untracked-файлы. Поэтому локальные изменения проверяются до коммита. Локальные игнорируемые файлы и установленные зависимости не входят в список текущих файлов. Значения найденных секретов скрываются в логах; проверки ключей через API провайдеров отключены. Knip разрешает внешний бинарник `mise`, установленный отдельно от npm.
+
+OSV-Scanner проверяет `package-lock.json`, общий для всех workspaces. Для Android Gradle пока нет lock-файла или SBOM, поэтому нативные Gradle-зависимости эта команда не покрывает. Обе проверки возвращают ненулевой код при находках или ошибке запуска. Уязвимости не исключаются по уровню серьёзности или принадлежности к devDependencies. Security-проверки вынесены из `quality`, поскольку OSV требует сеть и использует изменяющуюся базу уязвимостей.
+
+Для обновления сканеров измените версии в `mise.toml`, затем выполните `mise lock --platform linux-x64,macos-arm64` и проверьте diff `mise.lock`. На другой платформе сначала добавьте её через `mise lock --platform <платформа>`.
+
+Последний security-запуск 2026-12-06: Betterleaks не нашёл секретов; OSV-Scanner обнаружил 20 уязвимостей в транзитивной dev-зависимости `tar@7.5.24` из Capacitor CLI. Исправления требуют `tar` 8, тогда как CLI объявляет зависимость на ветку 7. Пока зависимость не исправлена, `security`, `verify` и security-задание CI завершаются ошибкой. Исключения для этих уязвимостей не добавлены; актуальный результат определяется новым запуском сканера.
 
 ## Браузер и сервер
 

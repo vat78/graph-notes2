@@ -18,7 +18,14 @@
     "lint:fix": "oxlint --fix --deny-warnings .",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
-    "quality": "npm run format:check && npm run lint && npm run check && npm test && npm run build",
+    "check:architecture": "depcruise --config .dependency-cruiser.cjs --output-type err apps/client/src apps/client/test apps/server/src packages/shared/src",
+    "check:versions": "syncpack lint",
+    "check:unused": "knip --no-progress",
+    "check:secrets": "mise run check-secrets",
+    "check:vulnerabilities": "mise run check-vulnerabilities",
+    "security": "mise run security",
+    "verify": "npm run quality && npm run security",
+    "quality": "npm run format:check && npm run lint && npm run check:versions && npm run check:architecture && npm run check:unused && npm run check && npm test && npm run build",
     "test": "npm run build -w @my-notes/shared && npm run test --workspaces --if-present",
     "android:sync": "npm run build && npm run android:sync -w @my-notes/client",
     "android:open": "npm run android:open -w @my-notes/client",
@@ -26,8 +33,11 @@
   },
   "devDependencies": {
     "concurrently": "^9.2.1",
+    "dependency-cruiser": "18.9.0",
+    "knip": "6.52.0",
     "oxfmt": "0.81.0",
     "oxlint": "1.96.0",
+    "syncpack": "15.4.0",
     "typescript": "^5.9.3"
   }
 }
