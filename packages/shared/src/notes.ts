@@ -46,13 +46,18 @@ export interface LocalMeta {
   id: string;
   value: string;
 }
+export interface NoteReference {
+  sourceId: string;
+  targetId: string;
+}
 
 // The callback may only await storage operations, never network or timers.
-// Both adapters commit all four stores together or roll everything back.
+// Both adapters commit records, derived references and queue together.
 export interface LocalTransaction {
   getNote(id: string): Promise<Note | undefined>;
   listNotes(): Promise<Note[]>;
   putNote(note: Note): Promise<void>;
+  listReferences(): Promise<NoteReference[]>;
   getType(id: string): Promise<NoteType | undefined>;
   listTypes(): Promise<NoteType[]>;
   putType(type: NoteType): Promise<void>;

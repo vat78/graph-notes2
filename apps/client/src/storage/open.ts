@@ -8,6 +8,9 @@ export async function openLocalNotes() {
   if (Capacitor.getPlatform() === 'android') {
     const { CapacitorSQLite, SQLiteConnection } = await import('@capacitor-community/sqlite');
     const sqlite = new SQLiteConnection(CapacitorSQLite);
+    // A WebView reload creates a new JS connection map while native connections
+    // survive. Let the plugin close stale connections before opening this one.
+    await sqlite.checkConnectionsConsistency();
     const db = await sqlite.createConnection(
       'my_notes_prototype',
       false,

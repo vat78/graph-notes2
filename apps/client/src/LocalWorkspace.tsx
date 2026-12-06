@@ -9,6 +9,8 @@ import {
 import type { FieldValue, Note } from '@my-notes/shared/notes';
 import { openLocalNotes } from './storage/open';
 import { compareNotesNewestFirst } from './note-order';
+import { ReferenceEditor } from './ReferenceEditor';
+import { ReferenceText } from './ReferenceText';
 
 let opening: Promise<LocalNotes> | undefined;
 type Snapshot = Awaited<ReturnType<LocalNotes['snapshot']>>;
@@ -28,6 +30,7 @@ export function LocalWorkspace() {
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<string>();
+  const [editorVersion, setEditorVersion] = useState(0);
   const [draft, setDraft] = useState<NoteInput>({
     typeId: TYPE_NOTE,
     text: '',
@@ -69,10 +72,12 @@ export function LocalWorkspace() {
     }
   }
   const resetNote = () => {
+    setEditorVersion((version) => version + 1);
     setEditing(undefined);
     setDraft({ typeId: TYPE_NOTE, text: '', textFormat: 'plain' });
   };
   const edit = (note: Note) => {
+    setEditorVersion((version) => version + 1);
     setEditing(note.id);
     setDraft({
       typeId: note.typeId,
@@ -194,15 +199,15 @@ export function LocalWorkspace() {
                   <option>html</option>
                 </select>
               </label>
-              <label>
-                Текст
-                <textarea
-                  aria-label="Текст записи"
-                  rows={5}
-                  value={draft.text}
-                  onChange={(event) => setDraft({ ...draft, text: event.target.value })}
-                />
-              </label>
+              <ReferenceEditor
+                disabled={busy}
+                key={`${editing ?? 'new'}-${editorVersion}`}
+                text={draft.text}
+                format={draft.textFormat}
+                notes={data.notes}
+                types={data.types}
+                onChange={(text) => setDraft({ ...draft, text })}
+              />
               {editing && (
                 <label>
                   Время записи (ISO 8601)
@@ -281,13 +286,25 @@ export function LocalWorkspace() {
             {[...data.notes].sort(compareNotesNewestFirst).map((note) => {
               const noteType = data.types.find((t) => t.id === note.typeId);
               return (
-                <li key={note.id} style={{ borderLeftColor: noteType?.color }}>
+                <li
+                  key={note.id}
+                  id={`note-${note.id}`}
+                  tabIndex={-1}
+                  style={{ borderLeftColor: noteType?.color }}
+                >
                   <p className="hint">
                     {noteType?.icon} {noteType?.name} · {new Date(note.timestamp).toLocaleString()}{' '}
                     · Не синхронизировано
                   </p>
                   {note.title && <h3>{note.title}</h3>}
-                  <p className="note-text">{note.text || 'Пустой текст'}</p>
+                  <p>
+                    <ReferenceText
+                      text={note.text || 'Пустой текст'}
+                      format={note.textFormat}
+                      notes={data.notes}
+                      types={data.types}
+                    />
+                  </p>
                   <details>
                     <summary>Данные записи</summary>
                     <pre>{JSON.stringify(note, null, 2)}</pre>
@@ -306,6 +323,10 @@ export function LocalWorkspace() {
               );
             })}
           </ul>
+          <details>
+            <summary>Индекс ссылок ({data.references.length})</summary>
+            <pre>{JSON.stringify(data.references, null, 2)}</pre>
+          </details>
           <details>
             <summary>Типы записей</summary>
             <ul>

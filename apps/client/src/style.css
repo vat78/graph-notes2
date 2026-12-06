@@ -132,6 +132,24 @@ label {
 }
 .note-text {
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.note-reference {
+  color: #205b48;
+  font-weight: 600;
+}
+.broken-reference {
+  color: #7c281d;
+  background: #fce1db;
+}
+.reference-preview {
+  border: 1px solid #c4d6ce;
+  border-radius: 10px;
+  padding: 12px;
+  min-width: 0;
+}
+.notes li:target {
+  outline: 3px solid #2a7dbe;
 }
 pre {
   overflow: auto;
@@ -150,4 +168,81 @@ summary {
 .connection {
   border-top: 1px solid #c4d6ce;
   margin-top: 30px;
+}
+
+.reference-search {
+  position: fixed;
+  z-index: 100;
+  visibility: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid #8fa99e;
+  border-radius: 10px;
+  padding: 4px;
+  background: white;
+  box-shadow: 0 8px 24px #172e3533;
+}
+.reference-search ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.reference-search button {
+  display: grid;
+  grid-template-columns: 1.25em minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  border-radius: 6px;
+  padding: 6px 10px;
+  min-height: 36px;
+  background: white;
+  color: #172e35;
+  text-align: left;
+  font-weight: 400;
+}
+.reference-search button[data-active='true'] {
+  background: #e1ebe5;
+}
+.reference-option-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.reference-option-icon {
+  text-align: center;
+}
+.reference-search output {
+  display: block;
+  padding: 8px 10px;
+}
+
+.reference-editor-field {
+  display: grid;
+  gap: 8px;
+}
+.reference-editor-field > span {
+  font-weight: 600;
+}
+.reference-editor-input {
+  border: 1px solid #8fa99e;
+  border-radius: 10px;
+  background: white;
+  padding: 14px;
+  min-height: 150px;
+  max-height: 340px;
+  overflow-y: auto;
+  min-width: 0;
+  font: inherit;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.reference-editor-input p {
+  margin: 0;
+  line-height: inherit;
+}
+fieldset:disabled .reference-editor-input {
+  pointer-events: none;
+  opacity: 0.65;
 }

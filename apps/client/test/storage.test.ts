@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Dexie } from 'dexie';
 import {
   LocalNotes,
   DEMO_USER,
@@ -240,7 +241,11 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
       const failing = new LocalNotes(store, () => original.operations[0].operationId);
       await assert.rejects(
         failing.saveNote(
-          { typeId: TYPE_NOTE, text: 'Не должно сохраниться', textFormat: 'plain' },
+          {
+            typeId: TYPE_NOTE,
+            text: 'Не должно сохраниться [[rollback-only]]',
+            textFormat: 'plain',
+          },
           'note-demo',
         ),
       );
@@ -278,6 +283,70 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
       assert.equal(after.notes.length, before.notes.length + 8);
       assert.equal(after.operations.length, before.operations.length + 8);
       assert.equal(new Set(after.operations.map((o) => o.sequence)).size, after.operations.length);
+    });
+    it('replaces the derived index atomically, retaining missing targets and omitting escapes/code/duplicates', async () => {
+      const note = await service.saveNote({
+        typeId: TYPE_NOTE,
+        text: String.raw`[[missing]] [[missing]] \[[escaped]]`,
+        textFormat: 'plain',
+      });
+      const refs = async () =>
+        (await service.snapshot()).references.filter((ref) => ref.sourceId === note.id);
+      assert.deepEqual(await refs(), [{ sourceId: note.id, targetId: 'missing' }]);
+      await service.saveNote(
+        { ...note, text: '`[[missing]]` [[task-demo]]', textFormat: 'markdown' },
+        note.id,
+      );
+      assert.deepEqual(await refs(), [{ sourceId: note.id, targetId: 'task-demo' }]);
+      const snapshot = await service.snapshot();
+      assert.ok(
+        snapshot.references.some(
+          (ref) => ref.sourceId === 'note-demo' && ref.targetId === 'task-demo',
+        ),
+      );
+      assert.ok(
+        snapshot.references.some(
+          (ref) => snapshot.notes.find((n) => n.id === ref.sourceId)?.typeId === TYPE_TECHNICAL,
+        ),
+      );
+      const failing = new LocalNotes(store, () => snapshot.operations[0].operationId);
+      await assert.rejects(failing.saveNote({ ...note, text: '[[rollback-only]]' }, note.id));
+      assert.deepEqual(await service.snapshot(), snapshot);
+      await store.transaction((tx) => tx.putNote({ ...note, deletedAt: note.updatedAt }));
+      assert.deepEqual(await refs(), []);
+    });
+    it('backfills version 1 storage without changing records or queued operation snapshots', async () => {
+      const before = await service.snapshot();
+      if (kind === 'SQLite') {
+        await store.close();
+        const db = new DatabaseSync(join(directory, 'test.sqlite'));
+        db.exec('DROP TABLE noteReferences; PRAGMA user_version = 1;');
+        db.close();
+        store = await open();
+        service = new LocalNotes(store);
+        assert.deepEqual(await service.snapshot(), before);
+      } else {
+        const legacyName = `${name}-legacy`;
+        const db = new Dexie(legacyName);
+        db.version(1).stores({
+          notes: 'id, typeId, parentId, title, timestamp',
+          noteTypes: 'id, name',
+          operations: 'operationId, &sequence, entityId',
+          meta: 'id',
+        });
+        await db.table('notes').bulkPut(before.notes);
+        await db.table('noteTypes').bulkPut(before.types);
+        await db.table('operations').bulkPut(before.operations);
+        await db.table('meta').put({ id: 'deviceId', value: before.deviceId });
+        db.close();
+        const upgraded = new IndexedDbStore(legacyName);
+        try {
+          assert.deepEqual(await new LocalNotes(upgraded).snapshot(), before);
+        } finally {
+          await upgraded.close();
+          await upgraded.db.delete();
+        }
+      }
     });
     it('retains records, identity, operation IDs and snapshots after close/reopen and reseed', async () => {
       const before = await service.snapshot();

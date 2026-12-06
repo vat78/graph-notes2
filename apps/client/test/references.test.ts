@@ -1,0 +1,135 @@
+import 'fake-indexeddb/auto';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { parseReferences, referenceSearch, referenceTarget } from '@my-notes/shared/references';
+import { LocalNotes, TYPE_TASK, TYPE_USER } from '@my-notes/shared/local-notes';
+import { IndexedDbStore } from '../src/storage/indexeddb.ts';
+
+const ids = (text: string, format: 'plain' | 'markdown' | 'html') =>
+  parseReferences(text, format).flatMap((p) => (p.kind === 'reference' ? [p.targetId] : []));
+
+test('references preserve source IDs, escapes and literal text in every format', () => {
+  for (const format of ['plain', 'markdown', 'html'] as const) {
+    assert.deepEqual(ids('До [[task-1]] и [[user-1]], [[missing]].', format), [
+      'task-1',
+      'user-1',
+      'missing',
+    ]);
+    const parts = parseReferences(String.raw`\[[literal]] и [[real]]`, format);
+    assert.equal(parts[0].kind, 'text');
+    assert.equal(parts[0].kind === 'text' && parts[0].text, '[[literal]]');
+    assert.deepEqual(ids(String.raw`\[[literal]] \\[[real]] \\\[[literal-2]]`, format), ['real']);
+    assert.deepEqual(ids('Обычный [текст], [[ ]] [[]] [[не завершено', format), []);
+  }
+  assert.deepEqual(ids('`[[plain-code]]` <code>[[plain-html]]</code>', 'plain'), [
+    'plain-code',
+    'plain-html',
+  ]);
+});
+
+test('Markdown code spans, fenced/indented code and nested containers stay literal', () => {
+  const source =
+    '[[yes]] `[[inline]]` ``x ` [[two]]``\n```ts\n[[fenced]]\n```\n~~~\n[[tilde]]\n~~~\n    [[indented]]\n\n> ```\n> [[quoted]]\n> ```\n\n- ```\n  [[list-code]]\n  ```\n\n[[after]]';
+  assert.deepEqual(ids(source, 'markdown'), ['yes', 'after']);
+  assert.deepEqual(ids('```\n[[unclosed]]', 'markdown'), []);
+  assert.deepEqual(ids('`unmatched [[yes]]', 'markdown'), ['yes']);
+  assert.deepEqual(ids('``a ` [[literal]] `` [[yes]]', 'markdown'), ['yes']);
+  assert.deepEqual(ids('```html\n<pre>\n```\n[[after-example]]', 'markdown'), ['after-example']);
+  assert.deepEqual(ids('[label](https://example.test/[[url]]) [[yes]]', 'markdown'), ['yes']);
+  assert.deepEqual(ids('[[yes]]\n\n[yes]: https://example.test/', 'markdown'), ['yes']);
+  assert.deepEqual(
+    ids('![[alt]](image.png) ![[alt]][image]\n\n[image]: image.png', 'markdown'),
+    [],
+  );
+});
+
+test('HTML only recognizes text, excluding code/pre, attributes, comments and raw elements', () => {
+  const source =
+    '<p title="[[attribute]] >">[[yes]]</p><!-- [[comment]] --><CODE class="x">[[code]]</CODE><pre><b>[[nested]]</b></pre><script>[[script]]</script><style>[[style]]</style><textarea>[[textarea]]</textarea>&#91;&#91;encoded&#93;&#93; [[after]]';
+  for (const format of ['html', 'markdown'] as const) {
+    assert.deepEqual(ids(source, format), ['yes', 'after']);
+  }
+  assert.deepEqual(ids('<pre>[[unclosed]]', 'html'), []);
+});
+
+test('search combines referenceable types sharing a symbol, resolves current titles and guards literal contexts', async () => {
+  const store = new IndexedDbStore(`reference-search-${crypto.randomUUID()}`);
+  try {
+    const service = new LocalNotes(store);
+    await service.initialize();
+    const userType = (await service.snapshot()).types.find((t) => t.id === TYPE_USER)!;
+    await service.saveType({ ...userType, searchSymbol: '#' }, TYPE_USER);
+    const user = (await service.snapshot()).notes.find((n) => n.typeId === TYPE_USER)!;
+    await service.saveNote({ ...user, title: 'Проверяющий' }, user.id);
+    const data = await service.snapshot();
+    for (const query of ['#', '#п', '#12', '# п']) {
+      assert.equal(
+        referenceSearch(query, 'plain', query.length, data.notes, data.types),
+        undefined,
+      );
+    }
+    const search = referenceSearch('#пр', 'plain', 3, data.notes, data.types)!;
+    assert.deepEqual(
+      new Set(search.candidates.map((n) => n.typeId)),
+      new Set([TYPE_TASK, TYPE_USER]),
+    );
+    assert.equal(
+      referenceSearch('#локаль', 'plain', 7, data.notes, data.types)?.candidates[0]?.id,
+      'task-demo',
+    );
+    for (const [text, format, cursor] of [
+      ['mail#пр', 'plain', 7],
+      [String.raw`\#пр`, 'plain', 4],
+      ['`#пр`', 'markdown', 4],
+      ['<code>#пр</code>', 'html', 9],
+      ['<p title="#пр">', 'html', 12],
+    ] as const) {
+      assert.equal(referenceSearch(text, format, cursor, data.notes, data.types), undefined);
+    }
+    const targets = Array.from({ length: 10 }, (_, i) => ({
+      ...user,
+      id: `candidate-${i}`,
+      title: `Проверяющий ${i}`,
+    }));
+    assert.equal(referenceSearch('#пр', 'plain', 3, targets, data.types)?.candidates.length, 6);
+    assert.equal(
+      referenceSearch('#пр', 'plain', 3, targets.slice().reverse(), data.types)?.candidates[0].id,
+      'candidate-0',
+    );
+    assert.equal(referenceTarget('note-demo', data.notes, data.types), undefined);
+    assert.equal(referenceTarget('missing', data.notes, data.types), undefined);
+    const task = data.notes.find((n) => n.id === 'task-demo')!;
+    const missingNote = await service.saveNote({
+      typeId: 'type-note',
+      text: '[[missing]]',
+      textFormat: 'plain',
+    });
+    const beforeArrival = await service.snapshot();
+    // Simulate a received record; synchronization itself belongs to step 4.
+    await store.transaction((tx) =>
+      tx.putNote({ ...task, id: 'missing', title: 'Загруженная цель' }),
+    );
+    const arrived = await service.snapshot();
+    assert.equal(
+      referenceTarget('missing', arrived.notes, arrived.types)?.title,
+      'Загруженная цель',
+    );
+    assert.deepEqual(arrived.operations, beforeArrival.operations);
+    assert.equal(arrived.notes.find((n) => n.id === missingNote.id)!.text, '[[missing]]');
+    assert.deepEqual(arrived.references, beforeArrival.references);
+    await service.saveNote({ ...task, title: 'Новое имя' }, task.id);
+    const after = await service.snapshot();
+    assert.equal(referenceTarget(task.id, after.notes, after.types)?.title, 'Новое имя');
+    assert.equal(
+      after.notes.find((n) => n.id === 'note-demo')!.text,
+      'Тестовая заметка к [[task-demo]].',
+    );
+    assert.equal(
+      referenceTarget(task.id, [{ ...task, deletedAt: task.updatedAt }], after.types),
+      undefined,
+    );
+  } finally {
+    await store.close();
+    await store.db.delete();
+  }
+});

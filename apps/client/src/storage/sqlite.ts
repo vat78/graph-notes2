@@ -5,6 +5,7 @@ import type {
   Note,
   NoteType,
 } from '@my-notes/shared/notes';
+import { noteReferences } from '@my-notes/shared/references';
 
 export interface SqlDriver {
   execute(sql: string): Promise<void>;
@@ -25,7 +26,19 @@ CREATE INDEX IF NOT EXISTS notes_parent ON notes(parentId);
 CREATE INDEX IF NOT EXISTS notes_title ON notes(title);
 CREATE TABLE IF NOT EXISTS operations (operationId TEXT PRIMARY KEY, sequence INTEGER NOT NULL UNIQUE, entity TEXT NOT NULL, entityId TEXT NOT NULL, baseRevisionId TEXT, record TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS meta (id TEXT PRIMARY KEY, value TEXT NOT NULL);
-PRAGMA user_version = 1;`;
+CREATE TABLE IF NOT EXISTS noteReferences (sourceId TEXT NOT NULL, targetId TEXT NOT NULL, PRIMARY KEY(sourceId, targetId));
+CREATE INDEX IF NOT EXISTS references_target ON noteReferences(targetId);
+PRAGMA user_version = 2;`;
+
+async function replaceReferences(driver: SqlDriver, note: Note) {
+  await driver.run('DELETE FROM noteReferences WHERE sourceId = ?', [note.id]);
+  for (const ref of noteReferences(note)) {
+    await driver.run('INSERT INTO noteReferences (sourceId, targetId) VALUES (?, ?)', [
+      ref.sourceId,
+      ref.targetId,
+    ]);
+  }
+}
 const versionColumns = [
   'id',
   'createdAt',
@@ -83,11 +96,15 @@ export class SqliteStore implements LocalStore {
   static async open(driver: SqlDriver) {
     try {
       const [version] = await driver.query('PRAGMA user_version');
-      if (Number(version?.user_version ?? 0) > 1)
+      if (Number(version?.user_version ?? 0) > 2)
         throw new Error('Версия SQLite-хранилища новее приложения.');
       await driver.begin();
       try {
         await driver.execute(schema);
+        if (Number(version?.user_version ?? 0) < 2) {
+          const rows = await driver.query('SELECT * FROM notes');
+          for (const row of rows) await replaceReferences(driver, decodeNote(row));
+        }
         await driver.commit();
       } catch (error) {
         await driver.rollback();
@@ -134,7 +151,14 @@ export class SqliteStore implements LocalStore {
             return row ? decodeNote(row) : undefined;
           },
           listNotes: async () => (await this.driver.query(noteQuery)).map(decodeNote),
-          putNote: (note) => put('notes', noteColumns, note),
+          putNote: async (note) => {
+            await put('notes', noteColumns, note);
+            await replaceReferences(this.driver, note);
+          },
+          listReferences: async () =>
+            (await this.driver.query('SELECT sourceId, targetId FROM noteReferences')).map(
+              (row) => ({ sourceId: String(row.sourceId), targetId: String(row.targetId) }),
+            ),
           getType: async (id) => {
             const [row] = await this.driver.query('SELECT * FROM noteTypes WHERE id = ?', [id]);
             return row ? decodeType(row) : undefined;

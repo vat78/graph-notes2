@@ -218,6 +218,9 @@ export class LocalNotes {
     return this.store.transaction(async (tx) => ({
       notes: (await tx.listNotes()).filter((n) => !n.deletedAt),
       types: (await tx.listTypes()).filter((t) => !t.deletedAt),
+      references: (await tx.listReferences()).sort(
+        (a, b) => a.sourceId.localeCompare(b.sourceId) || a.targetId.localeCompare(b.targetId),
+      ),
       operations: (await tx.listOperations()).sort((a, b) => a.sequence - b.sequence),
       deviceId: await tx.getMeta('deviceId'),
     }));
@@ -342,7 +345,7 @@ export class LocalNotes {
       };
       await tx.putNote(note);
       await this.queue(tx, 'note', note);
-      // Minimal history for the prototype; reference rendering/indexing is step 3.
+      // Minimal history for the prototype, in the same transaction as the edit.
       if (previous && type.referenceable) {
         const changes = ['title', 'text', 'textFormat', 'timestamp', 'fieldValues'].filter(
           (key) =>
