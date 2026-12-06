@@ -37,7 +37,7 @@
     "predev": "npm run build -w @my-notes/shared"
   },
   "devDependencies": {
-    "concurrently": "^9.2.1",
+    "concurrently": "^10.0.7",
     "dependency-cruiser": "18.9.0",
     "knip": "6.52.0",
     "oxfmt": "0.81.0",
