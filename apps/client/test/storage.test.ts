@@ -5,7 +5,14 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { LocalNotes, DEMO_USER, TYPE_NOTE, TYPE_TASK, TYPE_USER, TYPE_TECHNICAL } from '@my-notes/shared/local-notes';
+import {
+  LocalNotes,
+  DEMO_USER,
+  TYPE_NOTE,
+  TYPE_TASK,
+  TYPE_USER,
+  TYPE_TECHNICAL,
+} from '@my-notes/shared/local-notes';
 import type { LocalStore, Note } from '@my-notes/shared/notes';
 import { IndexedDbStore } from '../src/storage/indexeddb.ts';
 import { SqliteStore } from '../src/storage/sqlite.ts';
@@ -20,18 +27,31 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
       if (kind === 'IndexedDB') return new IndexedDbStore(name);
       const db = new DatabaseSync(join(directory, 'test.sqlite'));
       return SqliteStore.open({
-        execute: async sql => { db.exec(sql); },
-        run: async (sql, values) => { db.prepare(sql).run(...values); },
+        execute: async (sql) => {
+          db.exec(sql);
+        },
+        run: async (sql, values) => {
+          db.prepare(sql).run(...values);
+        },
         query: async (sql, values = []) => db.prepare(sql).all(...values),
-        begin: async () => { db.exec('BEGIN IMMEDIATE'); },
-        commit: async () => { db.exec('COMMIT'); },
-        rollback: async () => { db.exec('ROLLBACK'); },
-        close: async () => { db.close(); },
+        begin: async () => {
+          db.exec('BEGIN IMMEDIATE');
+        },
+        commit: async () => {
+          db.exec('COMMIT');
+        },
+        rollback: async () => {
+          db.exec('ROLLBACK');
+        },
+        close: async () => {
+          db.close();
+        },
       });
     }
     before(async () => {
       directory = await mkdtemp(join(tmpdir(), 'my-notes-'));
-      store = await open(); service = new LocalNotes(store);
+      store = await open();
+      service = new LocalNotes(store);
       await Promise.all([service.initialize(), service.initialize()]);
     });
     after(async () => {
@@ -44,9 +64,12 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
       assert.equal(data.notes.length, 3);
       assert.equal(data.types.length, 4);
       assert.equal(data.operations.length, 7);
-      assert.equal(data.notes.find(n => n.id === DEMO_USER)?.authorId, DEMO_USER);
+      assert.equal(data.notes.find((n) => n.id === DEMO_USER)?.authorId, DEMO_USER);
       assert.ok(data.deviceId);
-      assert.deepEqual(data.operations.map(o => o.sequence), [1, 2, 3, 4, 5, 6, 7]);
+      assert.deepEqual(
+        data.operations.map((o) => o.sequence),
+        [1, 2, 3, 4, 5, 6, 7],
+      );
       for (const operation of data.operations) {
         assert.equal(operation.baseRevisionId, null);
         assert.equal(operation.record.id, operation.entityId);
@@ -54,38 +77,91 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
       }
     });
     it('creates, reads and edits types and notes, preserving nested values and immutable operation payloads', async () => {
-      const type = await service.saveType({ name: 'person', color: '#e8f4fd', icon: '👤', referenceable: true, hierarchical: false, searchSymbol: '#', fields: [
-        { id: 'birthday', name: 'Дата рождения', valueType: 'date', required: false },
-        { id: 'active', name: 'Активен', valueType: 'boolean', required: true, defaultValue: false },
-        { id: 'score', name: 'Оценка', valueType: 'number', required: true, defaultValue: 0 },
-        { id: 'text', name: 'Строка', valueType: 'string', required: false, defaultValue: 'now' },
-        { id: 'date', name: 'Сегодня', valueType: 'date', required: false, defaultValue: 'now' },
-        { id: 'time', name: 'Сейчас', valueType: 'datetime', required: false, defaultValue: 'now' },
-      ] });
-      const note = await service.saveNote({ typeId: type.id, title: 'Иван', text: '<b>Тест</b>', textFormat: 'html', fieldValues: { birthday: '1990-04-12' } });
-      assert.equal(note.fieldValues.active, false); assert.equal(note.fieldValues.score, 0); assert.equal(note.fieldValues.text, 'now');
+      const type = await service.saveType({
+        name: 'person',
+        color: '#e8f4fd',
+        icon: '👤',
+        referenceable: true,
+        hierarchical: false,
+        searchSymbol: '#',
+        fields: [
+          { id: 'birthday', name: 'Дата рождения', valueType: 'date', required: false },
+          {
+            id: 'active',
+            name: 'Активен',
+            valueType: 'boolean',
+            required: true,
+            defaultValue: false,
+          },
+          { id: 'score', name: 'Оценка', valueType: 'number', required: true, defaultValue: 0 },
+          { id: 'text', name: 'Строка', valueType: 'string', required: false, defaultValue: 'now' },
+          { id: 'date', name: 'Сегодня', valueType: 'date', required: false, defaultValue: 'now' },
+          {
+            id: 'time',
+            name: 'Сейчас',
+            valueType: 'datetime',
+            required: false,
+            defaultValue: 'now',
+          },
+        ],
+      });
+      const note = await service.saveNote({
+        typeId: type.id,
+        title: 'Иван',
+        text: '<b>Тест</b>',
+        textFormat: 'html',
+        fieldValues: { birthday: '1990-04-12' },
+      });
+      assert.equal(note.fieldValues.active, false);
+      assert.equal(note.fieldValues.score, 0);
+      assert.equal(note.fieldValues.text, 'now');
       assert.match(String(note.fieldValues.date), /^\d{4}-\d{2}-\d{2}$/);
       assert.match(String(note.fieldValues.time), /[+-]\d{2}:\d{2}$/);
       assert.equal('parentId' in note, false);
       const updatedType = await service.saveType({ ...type, color: '#abcdef' }, type.id);
-      const updated = await service.saveNote({ ...note, title: 'Иван Петров', text: 'После изменения', textFormat: 'markdown' }, note.id);
-      assert.equal(updated.createdAt, note.createdAt); assert.equal(updated.authorId, note.authorId);
+      const updated = await service.saveNote(
+        { ...note, title: 'Иван Петров', text: 'После изменения', textFormat: 'markdown' },
+        note.id,
+      );
+      assert.equal(updated.createdAt, note.createdAt);
+      assert.equal(updated.authorId, note.authorId);
       const data = await service.snapshot();
-      assert.deepEqual(data.notes.find(n => n.id === note.id), updated);
-      assert.deepEqual(data.types.find(t => t.id === type.id), updatedType);
-      const ops = data.operations.filter(o => o.entityId === note.id);
+      assert.deepEqual(
+        data.notes.find((n) => n.id === note.id),
+        updated,
+      );
+      assert.deepEqual(
+        data.types.find((t) => t.id === type.id),
+        updatedType,
+      );
+      const ops = data.operations.filter((o) => o.entityId === note.id);
       assert.equal(ops.length, 2);
       assert.equal((ops[0].record as Note).title, 'Иван');
       assert.equal((ops[1].record as Note).title, 'Иван Петров');
       assert.equal((ops[0].record as Note).fieldValues.time, updated.fieldValues.time);
-      assert.ok(data.notes.some(n => n.typeId === TYPE_TECHNICAL && n.text.includes(`[[${note.id}]]`)));
+      assert.ok(
+        data.notes.some((n) => n.typeId === TYPE_TECHNICAL && n.text.includes(`[[${note.id}]]`)),
+      );
     });
     it('preserves server base revision and original author when recording a local edit', async () => {
-      const note = await service.saveNote({ typeId: TYPE_NOTE, text: 'Основа', textFormat: 'plain' });
-      await store.transaction(async tx => { await tx.putNote({ ...note, revisionId: 'rev-10', authorId: 'original-author' }); });
-      const edited = await service.saveNote({ typeId: TYPE_NOTE, text: 'Локальная правка', textFormat: 'plain' }, note.id);
-      assert.equal(edited.revisionId, 'rev-10'); assert.equal(edited.authorId, 'original-author'); assert.equal(edited.updatedById, DEMO_USER);
-      const operation = (await service.snapshot()).operations.filter(o => o.entityId === note.id).at(-1)!;
+      const note = await service.saveNote({
+        typeId: TYPE_NOTE,
+        text: 'Основа',
+        textFormat: 'plain',
+      });
+      await store.transaction(async (tx) => {
+        await tx.putNote({ ...note, revisionId: 'rev-10', authorId: 'original-author' });
+      });
+      const edited = await service.saveNote(
+        { typeId: TYPE_NOTE, text: 'Локальная правка', textFormat: 'plain' },
+        note.id,
+      );
+      assert.equal(edited.revisionId, 'rev-10');
+      assert.equal(edited.authorId, 'original-author');
+      assert.equal(edited.updatedById, DEMO_USER);
+      const operation = (await service.snapshot()).operations
+        .filter((o) => o.entityId === note.id)
+        .at(-1)!;
       assert.equal(operation.baseRevisionId, 'rev-10');
     });
     it('rejects invalid input without leaving data or operations', async () => {
@@ -95,59 +171,127 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
         { typeId: TYPE_NOTE, text: '', textFormat: 'plain' as const, title: 'Лишний' },
         { typeId: TYPE_NOTE, text: '', textFormat: 'plain' as const, parentId: null },
         { typeId: TYPE_TASK, text: '', textFormat: 'plain' as const },
-        { typeId: TYPE_TASK, title: 'Проверить локальное хранение', text: '', textFormat: 'plain' as const },
-        { typeId: TYPE_TASK, title: 'Неверное поле', text: '', textFormat: 'plain' as const, fieldValues: { 'field-closed': 'false' } },
-        { typeId: TYPE_TASK, title: 'Несуществующая дата', text: '', textFormat: 'plain' as const, fieldValues: { 'field-due-date': '2026-02-30' } },
-        { typeId: TYPE_TASK, title: 'Чужой родитель', text: '', textFormat: 'plain' as const, parentId: DEMO_USER },
+        {
+          typeId: TYPE_TASK,
+          title: 'Проверить локальное хранение',
+          text: '',
+          textFormat: 'plain' as const,
+        },
+        {
+          typeId: TYPE_TASK,
+          title: 'Неверное поле',
+          text: '',
+          textFormat: 'plain' as const,
+          fieldValues: { 'field-closed': 'false' },
+        },
+        {
+          typeId: TYPE_TASK,
+          title: 'Несуществующая дата',
+          text: '',
+          textFormat: 'plain' as const,
+          fieldValues: { 'field-due-date': '2026-02-30' },
+        },
+        {
+          typeId: TYPE_TASK,
+          title: 'Чужой родитель',
+          text: '',
+          textFormat: 'plain' as const,
+          parentId: DEMO_USER,
+        },
         { typeId: TYPE_NOTE, text: '', textFormat: 'plain' as const, timestamp: '2026-12-05' },
       ];
       for (const input of invalid) await assert.rejects(service.saveNote(input));
-      const userType = original.types.find(t => t.id === TYPE_USER)!;
+      const userType = original.types.find((t) => t.id === TYPE_USER)!;
       await assert.rejects(service.saveType({ ...userType, referenceable: false }, TYPE_USER));
       await assert.rejects(service.saveType({ ...userType, name: 'Другое имя' }, TYPE_USER));
       await assert.rejects(service.saveType({ ...userType }, 'missing'));
       assert.deepEqual(await service.snapshot(), original);
     });
     it('prevents cycles and records parent changes in the same transaction', async () => {
-      const parent = await service.saveNote({ typeId: TYPE_TASK, title: 'Родитель', text: '', textFormat: 'plain' });
-      const child = await service.saveNote({ typeId: TYPE_TASK, title: 'Ребёнок', parentId: parent.id, text: '', textFormat: 'plain' });
+      const parent = await service.saveNote({
+        typeId: TYPE_TASK,
+        title: 'Родитель',
+        text: '',
+        textFormat: 'plain',
+      });
+      const child = await service.saveNote({
+        typeId: TYPE_TASK,
+        title: 'Ребёнок',
+        parentId: parent.id,
+        text: '',
+        textFormat: 'plain',
+      });
       assert.equal(child.fieldValues['field-closed'], false);
       assert.equal(parent.parentId, null);
       const original = await service.snapshot();
       await assert.rejects(service.saveNote({ ...parent, parentId: child.id }, parent.id), /Цикл/);
       assert.deepEqual(await service.snapshot(), original);
-      assert.ok(original.notes.some(n => n.typeId === TYPE_TECHNICAL && n.text.includes(`У [[${parent.id}]] добавлена подзадача [[${child.id}]]`)));
+      assert.ok(
+        original.notes.some(
+          (n) =>
+            n.typeId === TYPE_TECHNICAL &&
+            n.text.includes(`У [[${parent.id}]] добавлена подзадача [[${child.id}]]`),
+        ),
+      );
     });
     it('rolls back a note or type update and sequence if queue insertion fails', async () => {
       const original = await service.snapshot();
       // The queue's PK rejects the duplicate only after the record was written.
       const failing = new LocalNotes(store, () => original.operations[0].operationId);
-      await assert.rejects(failing.saveNote({ typeId: TYPE_NOTE, text: 'Не должно сохраниться', textFormat: 'plain' }, 'note-demo'));
+      await assert.rejects(
+        failing.saveNote(
+          { typeId: TYPE_NOTE, text: 'Не должно сохраниться', textFormat: 'plain' },
+          'note-demo',
+        ),
+      );
       assert.deepEqual(await service.snapshot(), original);
-      const type = original.types.find(t => t.id === TYPE_TASK)!;
+      const type = original.types.find((t) => t.id === TYPE_TASK)!;
       await assert.rejects(failing.saveType({ ...type, color: '#000000' }, type.id));
       assert.deepEqual(await service.snapshot(), original);
       let calls = 0;
-      const failHistory = new LocalNotes(store, () => ++calls === 3 ? original.operations[0].operationId : crypto.randomUUID());
+      const failHistory = new LocalNotes(store, () =>
+        ++calls === 3 ? original.operations[0].operationId : crypto.randomUUID(),
+      );
       // Main operation and technical note are written before failing its queue insert.
-      await assert.rejects(failHistory.saveNote({ typeId: TYPE_TASK, title: 'Изменённый заголовок', text: '', textFormat: 'plain', fieldValues: { 'field-closed': false } }, 'task-demo'));
+      await assert.rejects(
+        failHistory.saveNote(
+          {
+            typeId: TYPE_TASK,
+            title: 'Изменённый заголовок',
+            text: '',
+            textFormat: 'plain',
+            fieldValues: { 'field-closed': false },
+          },
+          'task-demo',
+        ),
+      );
       assert.deepEqual(await service.snapshot(), original);
     });
     it('serializes concurrent writes without losing queue entries', async () => {
       const before = await service.snapshot();
-      await Promise.all(Array.from({ length: 8 }, (_, i) => service.saveNote({ typeId: TYPE_NOTE, text: `Параллельно ${i}`, textFormat: 'plain' })));
+      await Promise.all(
+        Array.from({ length: 8 }, (_, i) =>
+          service.saveNote({ typeId: TYPE_NOTE, text: `Параллельно ${i}`, textFormat: 'plain' }),
+        ),
+      );
       const after = await service.snapshot();
       assert.equal(after.notes.length, before.notes.length + 8);
       assert.equal(after.operations.length, before.operations.length + 8);
-      assert.equal(new Set(after.operations.map(o => o.sequence)).size, after.operations.length);
+      assert.equal(new Set(after.operations.map((o) => o.sequence)).size, after.operations.length);
     });
     it('retains records, identity, operation IDs and snapshots after close/reopen and reseed', async () => {
       const before = await service.snapshot();
-      await store.close(); store = await open(); service = new LocalNotes(store);
+      await store.close();
+      store = await open();
+      service = new LocalNotes(store);
       await service.initialize();
       const after = await service.snapshot();
-      const order = <T extends { id: string }>(items: T[]) => items.sort((a, b) => a.id.localeCompare(b.id));
-      assert.deepEqual({ ...after, notes: order(after.notes), types: order(after.types) }, { ...before, notes: order(before.notes), types: order(before.types) });
+      const order = <T extends { id: string }>(items: T[]) =>
+        items.sort((a, b) => a.id.localeCompare(b.id));
+      assert.deepEqual(
+        { ...after, notes: order(after.notes), types: order(after.types) },
+        { ...before, notes: order(before.notes), types: order(before.types) },
+      );
     });
   });
 }

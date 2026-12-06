@@ -1,36 +1,66 @@
-import type { ChangeOperation, FieldDefinition, FieldValue, LocalStore, LocalTransaction, Note, NoteType, Versioned } from './notes.js';
+import type {
+  ChangeOperation,
+  FieldDefinition,
+  FieldValue,
+  LocalStore,
+  LocalTransaction,
+  Note,
+  NoteType,
+  Versioned,
+} from './notes.js';
 
 export const TYPE_NOTE = 'type-note';
 export const TYPE_USER = 'type-user';
 export const TYPE_TASK = 'type-task';
 export const TYPE_TECHNICAL = 'type-technical';
 export const DEMO_USER = 'user-demo';
-export type NoteInput = Pick<Note, 'typeId' | 'text' | 'textFormat'> & Partial<Pick<Note, 'title' | 'timestamp' | 'parentId' | 'fieldValues'>>;
-export type TypeInput = Pick<NoteType, 'name' | 'color' | 'icon' | 'referenceable' | 'hierarchical' | 'searchSymbol' | 'fields'>;
+export type NoteInput = Pick<Note, 'typeId' | 'text' | 'textFormat'> &
+  Partial<Pick<Note, 'title' | 'timestamp' | 'parentId' | 'fieldValues'>>;
+export type TypeInput = Pick<
+  NoteType,
+  'name' | 'color' | 'icon' | 'referenceable' | 'hierarchical' | 'searchSymbol' | 'fields'
+>;
 
-const fail = (message: string): never => { throw new Error(message); };
+const fail = (message: string): never => {
+  throw new Error(message);
+};
 function validDate(value: string) {
-  return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
+  return (
+    /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    !Number.isNaN(Date.parse(value)) &&
+    new Date(value).toISOString().slice(0, 10) === value
+  );
 }
 function validTime(value: string) {
-  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value)
-    && validDate(value.slice(0, 10)) && !Number.isNaN(Date.parse(value));
+  return (
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) &&
+    validDate(value.slice(0, 10)) &&
+    !Number.isNaN(Date.parse(value))
+  );
 }
 function matches(field: FieldDefinition, value: FieldValue) {
   switch (field.valueType) {
-    case 'string': return typeof value === 'string';
-    case 'number': return typeof value === 'number' && Number.isFinite(value);
-    case 'boolean': return typeof value === 'boolean';
-    case 'date': return typeof value === 'string' && validDate(value);
-    case 'datetime': return typeof value === 'string' && validTime(value);
-    default: return false;
+    case 'string':
+      return typeof value === 'string';
+    case 'number':
+      return typeof value === 'number' && Number.isFinite(value);
+    case 'boolean':
+      return typeof value === 'boolean';
+    case 'date':
+      return typeof value === 'string' && validDate(value);
+    case 'datetime':
+      return typeof value === 'string' && validTime(value);
+    default:
+      return false;
   }
 }
 function localNow(now: Date, dateOnly = false) {
   const offset = -now.getTimezoneOffset();
   const pad = (n: number) => String(n).padStart(2, '0');
   const local = new Date(now.getTime() + offset * 60_000).toISOString();
-  return dateOnly ? local.slice(0, 10) : `${local.slice(0, -1)}${offset < 0 ? '-' : '+'}${pad(Math.floor(Math.abs(offset) / 60))}:${pad(Math.abs(offset) % 60)}`;
+  return dateOnly
+    ? local.slice(0, 10)
+    : `${local.slice(0, -1)}${offset < 0 ? '-' : '+'}${pad(Math.floor(Math.abs(offset) / 60))}:${pad(Math.abs(offset) % 60)}`;
 }
 
 function createUuid(): string {
@@ -38,39 +68,103 @@ function createUuid(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   bytes[6] = (bytes[6] & 0x0f) | 0x40;
   bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 export class LocalNotes {
-  constructor(readonly store: LocalStore, private readonly uuid = createUuid, private readonly clock = () => new Date()) {}
+  constructor(
+    readonly store: LocalStore,
+    private readonly uuid = createUuid,
+    private readonly clock = () => new Date(),
+  ) {}
 
   private async stamp(tx: LocalTransaction, previous?: Versioned): Promise<Omit<Versioned, 'id'>> {
-    const deviceId = await tx.getMeta('deviceId') ?? fail('Хранилище не инициализировано.');
+    const deviceId = (await tx.getMeta('deviceId')) ?? fail('Хранилище не инициализировано.');
     const now = this.clock().toISOString();
-    return { createdAt: previous?.createdAt ?? now, updatedAt: now, updatedById: DEMO_USER, deviceId, revisionId: previous?.revisionId ?? null, deletedAt: null };
+    return {
+      createdAt: previous?.createdAt ?? now,
+      updatedAt: now,
+      updatedById: DEMO_USER,
+      deviceId,
+      revisionId: previous?.revisionId ?? null,
+      deletedAt: null,
+    };
   }
 
-  private async queue(tx: LocalTransaction, entity: ChangeOperation['entity'], record: Note | NoteType) {
-    const sequence = Number(await tx.getMeta('sequence') ?? '0') + 1;
+  private async queue(
+    tx: LocalTransaction,
+    entity: ChangeOperation['entity'],
+    record: Note | NoteType,
+  ) {
+    const sequence = Number((await tx.getMeta('sequence')) ?? '0') + 1;
     await tx.putMeta('sequence', String(sequence));
-    await tx.addOperation({ operationId: this.uuid(), sequence, entity, entityId: record.id, baseRevisionId: record.revisionId, record: structuredClone(record) });
+    await tx.addOperation({
+      operationId: this.uuid(),
+      sequence,
+      entity,
+      entityId: record.id,
+      baseRevisionId: record.revisionId,
+      record: structuredClone(record),
+    });
   }
 
   async initialize() {
-    await this.store.transaction(async tx => {
+    await this.store.transaction(async (tx) => {
       if (await tx.getMeta('initialized')) return;
       await tx.putMeta('deviceId', this.uuid());
       const stamp = await this.stamp(tx);
       const definitions: (TypeInput & { id: string })[] = [
-        { id: TYPE_NOTE, name: 'Note', color: '#ffffff', icon: '📝', referenceable: false, hierarchical: false, searchSymbol: '#', fields: [] },
-        { id: TYPE_USER, name: 'user', color: '#e8f4fd', icon: '👤', referenceable: true, hierarchical: false, searchSymbol: '@', fields: [] },
-        { id: TYPE_TASK, name: 'task', color: '#fff3cd', icon: '☑', referenceable: true, hierarchical: true, searchSymbol: '#', fields: [
-          { id: 'field-start-date', name: 'Дата начала', valueType: 'date', required: false },
-          { id: 'field-due-date', name: 'Срок', valueType: 'date', required: false },
-          { id: 'field-closed', name: 'Закрыта', valueType: 'boolean', required: true, defaultValue: false },
-        ] },
-        { id: TYPE_TECHNICAL, name: 'technical', color: '#eef0f3', icon: '⚙', referenceable: false, hierarchical: false, searchSymbol: '#', fields: [] },
+        {
+          id: TYPE_NOTE,
+          name: 'Note',
+          color: '#ffffff',
+          icon: '📝',
+          referenceable: false,
+          hierarchical: false,
+          searchSymbol: '#',
+          fields: [],
+        },
+        {
+          id: TYPE_USER,
+          name: 'user',
+          color: '#e8f4fd',
+          icon: '👤',
+          referenceable: true,
+          hierarchical: false,
+          searchSymbol: '@',
+          fields: [],
+        },
+        {
+          id: TYPE_TASK,
+          name: 'task',
+          color: '#fff3cd',
+          icon: '☑',
+          referenceable: true,
+          hierarchical: true,
+          searchSymbol: '#',
+          fields: [
+            { id: 'field-start-date', name: 'Дата начала', valueType: 'date', required: false },
+            { id: 'field-due-date', name: 'Срок', valueType: 'date', required: false },
+            {
+              id: 'field-closed',
+              name: 'Закрыта',
+              valueType: 'boolean',
+              required: true,
+              defaultValue: false,
+            },
+          ],
+        },
+        {
+          id: TYPE_TECHNICAL,
+          name: 'technical',
+          color: '#eef0f3',
+          icon: '⚙',
+          referenceable: false,
+          hierarchical: false,
+          searchSymbol: '#',
+          fields: [],
+        },
       ];
       for (const definition of definitions) {
         const type: NoteType = { ...definition, ...stamp };
@@ -78,9 +172,39 @@ export class LocalNotes {
         await this.queue(tx, 'noteType', type);
       }
       const notes: Note[] = [
-        { ...stamp, id: DEMO_USER, typeId: TYPE_USER, title: 'Пользователь прототипа', authorId: DEMO_USER, timestamp: stamp.createdAt, text: 'Тестовый пользователь, без авторизации.', textFormat: 'plain', fieldValues: {} },
-        { ...stamp, id: 'task-demo', typeId: TYPE_TASK, title: 'Проверить локальное хранение', parentId: null, authorId: DEMO_USER, timestamp: stamp.createdAt, text: 'Создайте запись без сети и откройте приложение повторно.', textFormat: 'plain', fieldValues: { 'field-closed': false } },
-        { ...stamp, id: 'note-demo', typeId: TYPE_NOTE, authorId: DEMO_USER, timestamp: stamp.createdAt, text: 'Тестовая заметка к [[task-demo]].', textFormat: 'plain', fieldValues: {} },
+        {
+          ...stamp,
+          id: DEMO_USER,
+          typeId: TYPE_USER,
+          title: 'Пользователь прототипа',
+          authorId: DEMO_USER,
+          timestamp: stamp.createdAt,
+          text: 'Тестовый пользователь, без авторизации.',
+          textFormat: 'plain',
+          fieldValues: {},
+        },
+        {
+          ...stamp,
+          id: 'task-demo',
+          typeId: TYPE_TASK,
+          title: 'Проверить локальное хранение',
+          parentId: null,
+          authorId: DEMO_USER,
+          timestamp: stamp.createdAt,
+          text: 'Создайте запись без сети и откройте приложение повторно.',
+          textFormat: 'plain',
+          fieldValues: { 'field-closed': false },
+        },
+        {
+          ...stamp,
+          id: 'note-demo',
+          typeId: TYPE_NOTE,
+          authorId: DEMO_USER,
+          timestamp: stamp.createdAt,
+          text: 'Тестовая заметка к [[task-demo]].',
+          textFormat: 'plain',
+          fieldValues: {},
+        },
       ];
       for (const note of notes) {
         await tx.putNote(note);
@@ -91,34 +215,62 @@ export class LocalNotes {
   }
 
   snapshot() {
-    return this.store.transaction(async tx => ({
-      notes: (await tx.listNotes()).filter(n => !n.deletedAt),
-      types: (await tx.listTypes()).filter(t => !t.deletedAt),
+    return this.store.transaction(async (tx) => ({
+      notes: (await tx.listNotes()).filter((n) => !n.deletedAt),
+      types: (await tx.listTypes()).filter((t) => !t.deletedAt),
       operations: (await tx.listOperations()).sort((a, b) => a.sequence - b.sequence),
       deviceId: await tx.getMeta('deviceId'),
     }));
   }
 
   async saveType(input: TypeInput, id?: string): Promise<NoteType> {
-    return this.store.transaction(async tx => {
-      const previous = id ? await tx.getType(id) ?? fail('Тип не найден.') : undefined;
+    return this.store.transaction(async (tx) => {
+      const previous = id ? ((await tx.getType(id)) ?? fail('Тип не найден.')) : undefined;
       if (previous?.deletedAt) fail('Тип удалён.');
-      if (!input.name.trim() || !input.icon.trim() || !/^#[0-9a-f]{6}$/i.test(input.color)) fail('Заполните название, значок и цвет типа.');
+      if (!input.name.trim() || !input.icon.trim() || !/^#[0-9a-f]{6}$/i.test(input.color))
+        fail('Заполните название, значок и цвет типа.');
       if (input.referenceable && !input.searchSymbol.trim()) fail('Нужен символ поиска.');
-      if ((await tx.listTypes()).some(t => !t.deletedAt && t.id !== id && t.name === input.name.trim())) fail('Название типа уже занято.');
-      const ids = new Set<string>(), names = new Set<string>();
+      if (
+        (await tx.listTypes()).some(
+          (t) => !t.deletedAt && t.id !== id && t.name === input.name.trim(),
+        )
+      )
+        fail('Название типа уже занято.');
+      const ids = new Set<string>(),
+        names = new Set<string>();
       for (const field of input.fields) {
-        if (!field.id.trim() || !field.name.trim() || ids.has(field.id) || names.has(field.name)) fail('ID и названия полей должны быть заполнены и уникальны.');
-        if (!['string', 'number', 'boolean', 'date', 'datetime'].includes(field.valueType)) fail('Неизвестный вид поля.');
-        ids.add(field.id); names.add(field.name);
-        if (field.defaultValue !== undefined && !(field.defaultValue === 'now' && ['date', 'datetime'].includes(field.valueType)) && !matches(field, field.defaultValue)) fail(`Неверное значение по умолчанию: ${field.name}.`);
+        if (!field.id.trim() || !field.name.trim() || ids.has(field.id) || names.has(field.name))
+          fail('ID и названия полей должны быть заполнены и уникальны.');
+        if (!['string', 'number', 'boolean', 'date', 'datetime'].includes(field.valueType))
+          fail('Неизвестный вид поля.');
+        ids.add(field.id);
+        names.add(field.name);
+        if (
+          field.defaultValue !== undefined &&
+          !(field.defaultValue === 'now' && ['date', 'datetime'].includes(field.valueType)) &&
+          !matches(field, field.defaultValue)
+        )
+          fail(`Неверное значение по умолчанию: ${field.name}.`);
       }
       if (previous) {
-        const structuralChange = previous.referenceable !== input.referenceable || previous.hierarchical !== input.hierarchical || JSON.stringify(previous.fields) !== JSON.stringify(input.fields);
-        if (structuralChange && (await tx.listNotes()).some(n => n.typeId === id)) fail('Изменение структуры используемого типа пока не поддерживается.');
-        if ([TYPE_NOTE, TYPE_USER, TYPE_TECHNICAL].includes(previous.id) && (structuralChange || previous.name !== input.name.trim())) fail('Структура и название встроенного типа фиксированы.');
+        const structuralChange =
+          previous.referenceable !== input.referenceable ||
+          previous.hierarchical !== input.hierarchical ||
+          JSON.stringify(previous.fields) !== JSON.stringify(input.fields);
+        if (structuralChange && (await tx.listNotes()).some((n) => n.typeId === id))
+          fail('Изменение структуры используемого типа пока не поддерживается.');
+        if (
+          [TYPE_NOTE, TYPE_USER, TYPE_TECHNICAL].includes(previous.id) &&
+          (structuralChange || previous.name !== input.name.trim())
+        )
+          fail('Структура и название встроенного типа фиксированы.');
       }
-      const type: NoteType = { ...structuredClone(input), name: input.name.trim(), id: id ?? this.uuid(), ...await this.stamp(tx, previous) };
+      const type: NoteType = {
+        ...structuredClone(input),
+        name: input.name.trim(),
+        id: id ?? this.uuid(),
+        ...(await this.stamp(tx, previous)),
+      };
       await tx.putType(type);
       await this.queue(tx, 'noteType', type);
       return type;
@@ -126,20 +278,25 @@ export class LocalNotes {
   }
 
   async saveNote(input: NoteInput, id?: string): Promise<Note> {
-    return this.store.transaction(async tx => {
-      const previous = id ? await tx.getNote(id) ?? fail('Запись не найдена.') : undefined;
+    return this.store.transaction(async (tx) => {
+      const previous = id ? ((await tx.getNote(id)) ?? fail('Запись не найдена.')) : undefined;
       if (previous?.deletedAt) fail('Запись удалена.');
-      if (previous && previous.typeId !== input.typeId) fail('Смена типа записи пока не поддерживается.');
-      const type = await tx.getType(input.typeId) ?? fail('Тип не найден.');
-      if (type.deletedAt || type.id === TYPE_TECHNICAL) fail('Этот тип недоступен для ручного создания и изменения.');
+      if (previous && previous.typeId !== input.typeId)
+        fail('Смена типа записи пока не поддерживается.');
+      const type = (await tx.getType(input.typeId)) ?? fail('Тип не найден.');
+      if (type.deletedAt || type.id === TYPE_TECHNICAL)
+        fail('Этот тип недоступен для ручного создания и изменения.');
       const author = await tx.getNote(DEMO_USER);
-      if (!author || author.deletedAt || author.typeId !== TYPE_USER) fail('Тестовый пользователь недоступен.');
-      if (!['plain', 'markdown', 'html'].includes(input.textFormat)) fail('Неизвестный формат текста.');
+      if (!author || author.deletedAt || author.typeId !== TYPE_USER)
+        fail('Тестовый пользователь недоступен.');
+      if (!['plain', 'markdown', 'html'].includes(input.textFormat))
+        fail('Неизвестный формат текста.');
       const noteId = id ?? this.uuid();
       const title = input.title?.trim();
       if (type.referenceable) {
         if (!title) fail('Нужен заголовок.');
-        if ((await tx.listNotes()).some(n => !n.deletedAt && n.id !== id && n.title === title)) fail('Заголовок уже занят.');
+        if ((await tx.listNotes()).some((n) => !n.deletedAt && n.id !== id && n.title === title))
+          fail('Заголовок уже занят.');
       } else if (input.title !== undefined) fail('У этого типа нет заголовка.');
       if (!type.hierarchical && input.parentId !== undefined) fail('У этого типа нет родителя.');
       let parentId = input.parentId ?? null;
@@ -148,44 +305,81 @@ export class LocalNotes {
         if (seen.has(parentId)) fail('Цикл в дереве запрещён.');
         seen.add(parentId);
         const parent = await tx.getNote(parentId);
-        if (!parent || parent.deletedAt || parent.typeId !== type.id) fail('Родитель должен существовать и иметь тот же тип.');
+        if (!parent || parent.deletedAt || parent.typeId !== type.id)
+          fail('Родитель должен существовать и иметь тот же тип.');
         parentId = parent!.parentId ?? null;
       }
       const fieldValues = structuredClone(input.fieldValues ?? {});
-      if (Object.keys(fieldValues).some(key => !type.fields.some(f => f.id === key))) fail('Неизвестное дополнительное поле.');
+      if (Object.keys(fieldValues).some((key) => !type.fields.some((f) => f.id === key)))
+        fail('Неизвестное дополнительное поле.');
       for (const field of type.fields) {
         if (!previous && fieldValues[field.id] === undefined && field.defaultValue !== undefined) {
-          fieldValues[field.id] = field.defaultValue === 'now' && ['date', 'datetime'].includes(field.valueType)
-            ? localNow(this.clock(), field.valueType === 'date') : field.defaultValue;
+          fieldValues[field.id] =
+            field.defaultValue === 'now' && ['date', 'datetime'].includes(field.valueType)
+              ? localNow(this.clock(), field.valueType === 'date')
+              : field.defaultValue;
         }
         const value = fieldValues[field.id];
-        if (value === undefined) { if (field.required) fail(`Заполните поле «${field.name}».`); }
-        else if (!matches(field, value) || (field.required && value === '')) fail(`Неверное значение поля «${field.name}».`);
+        if (value === undefined) {
+          if (field.required) fail(`Заполните поле «${field.name}».`);
+        } else if (!matches(field, value) || (field.required && value === ''))
+          fail(`Неверное значение поля «${field.name}».`);
       }
       const stamp = await this.stamp(tx, previous);
       const timestamp = input.timestamp ?? previous?.timestamp ?? stamp.createdAt;
       if (!validTime(timestamp)) fail('Неверное время записи.');
-      const note: Note = { ...stamp, id: noteId, typeId: type.id, authorId: previous?.authorId ?? DEMO_USER,
-        timestamp, text: input.text, textFormat: input.textFormat, fieldValues,
-        ...(type.referenceable ? { title: title! } : {}), ...(type.hierarchical ? { parentId: input.parentId ?? null } : {}) };
+      const note: Note = {
+        ...stamp,
+        id: noteId,
+        typeId: type.id,
+        authorId: previous?.authorId ?? DEMO_USER,
+        timestamp,
+        text: input.text,
+        textFormat: input.textFormat,
+        fieldValues,
+        ...(type.referenceable ? { title: title! } : {}),
+        ...(type.hierarchical ? { parentId: input.parentId ?? null } : {}),
+      };
       await tx.putNote(note);
       await this.queue(tx, 'note', note);
       // Minimal history for the prototype; reference rendering/indexing is step 3.
       if (previous && type.referenceable) {
-        const changes = ['title', 'text', 'textFormat', 'timestamp', 'fieldValues'].filter(key => JSON.stringify(previous[key as keyof Note]) !== JSON.stringify(note[key as keyof Note]));
-        if (changes.length) await this.technical(tx, stamp, `Изменена запись [[${note.id}]]: ${changes.map(key => `${key}: ${JSON.stringify(previous[key as keyof Note])} → ${JSON.stringify(note[key as keyof Note])}`).join('; ')}`);
+        const changes = ['title', 'text', 'textFormat', 'timestamp', 'fieldValues'].filter(
+          (key) =>
+            JSON.stringify(previous[key as keyof Note]) !== JSON.stringify(note[key as keyof Note]),
+        );
+        if (changes.length)
+          await this.technical(
+            tx,
+            stamp,
+            `Изменена запись [[${note.id}]]: ${changes.map((key) => `${key}: ${JSON.stringify(previous[key as keyof Note])} → ${JSON.stringify(note[key as keyof Note])}`).join('; ')}`,
+          );
       }
-      const oldParent = previous?.parentId ?? null, newParent = note.parentId ?? null;
+      const oldParent = previous?.parentId ?? null,
+        newParent = note.parentId ?? null;
       if (oldParent !== newParent) {
-        if (oldParent) await this.technical(tx, stamp, `У [[${oldParent}]] удалена подзадача [[${note.id}]].`);
-        if (newParent) await this.technical(tx, stamp, `У [[${newParent}]] добавлена подзадача [[${note.id}]].`);
+        if (oldParent)
+          await this.technical(tx, stamp, `У [[${oldParent}]] удалена подзадача [[${note.id}]].`);
+        if (newParent)
+          await this.technical(tx, stamp, `У [[${newParent}]] добавлена подзадача [[${note.id}]].`);
       }
       return note;
     });
   }
 
   private async technical(tx: LocalTransaction, stamp: Omit<Versioned, 'id'>, text: string) {
-    const note: Note = { ...stamp, createdAt: stamp.updatedAt, revisionId: null, id: this.uuid(), typeId: TYPE_TECHNICAL, authorId: DEMO_USER, timestamp: stamp.updatedAt, text, textFormat: 'plain', fieldValues: {} };
+    const note: Note = {
+      ...stamp,
+      createdAt: stamp.updatedAt,
+      revisionId: null,
+      id: this.uuid(),
+      typeId: TYPE_TECHNICAL,
+      authorId: DEMO_USER,
+      timestamp: stamp.updatedAt,
+      text,
+      textFormat: 'plain',
+      fieldValues: {},
+    };
     await tx.putNote(note);
     await this.queue(tx, 'note', note);
   }

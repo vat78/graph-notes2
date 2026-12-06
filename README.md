@@ -4,13 +4,29 @@
 
 ## Подготовка
 
-Нужны Node.js 22.12+ и npm. Для Android — Android Studio и SDK, совместимые с установленным Capacitor; см. [требования Capacitor 8](https://capacitorjs.com/docs/v8/getting-started/environment-setup). Используйте JDK из Android Studio.
+Нужны Node.js 22.12+ и npm. Для воспроизводимого запуска используйте Node.js 22.22.0 из `.node-version` и поставляемый с ним npm — ту же версию использует CI. Для Android — Android Studio и SDK, совместимые с установленным Capacitor; см. [требования Capacitor 8](https://capacitorjs.com/docs/v8/getting-started/environment-setup). Используйте JDK из Android Studio.
 
 ```sh
 npm ci
-npm run build
-npm run check
-npm test
+npm run quality
+```
+
+## Автоматические проверки
+
+[GitHub Actions](.github/workflows/ci.yml) запускается на каждый push, pull request и вручную через Actions → CI → Run workflow:
+
+- `Quality checks` — `npm ci`, затем `npm run quality`: проверка форматирования, lint, проверка типов, все автоматические тесты и сборка общих пакетов, сервера и веб-клиента.
+- `Android debug build` — сборка веб-клиента, синхронизация Capacitor и сборка Debug APK с Java 21 и Android SDK 36. Эмулятор и тесты на реальном телефоне в это задание не входят.
+
+Локально те же проверки запускаются командой `npm run quality`. Сборка Android запускается отдельно командами из раздела ниже. Чтобы запретить слияние PR при ошибке CI, добавьте оба задания в обязательные проверки ветки на GitHub.
+
+Oxlint проверяет TypeScript и React, включая правила hooks и доступности JSX. Предупреждения тоже завершают проверку ошибкой (`--deny-warnings`). oxfmt проверяет форматирование поддерживаемых исходников, конфигураций и документации. Настройки хранятся в `.oxlintrc.json` и `.oxfmtrc.json`, версии инструментов закреплены в `package.json` и `package-lock.json`.
+
+```sh
+npm run lint          # проверить код
+npm run lint:fix      # применить безопасные исправления линтера
+npm run format:check  # проверить форматирование без изменения файлов
+npm run format        # отформатировать файлы
 ```
 
 ## Браузер и сервер

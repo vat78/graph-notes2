@@ -42,7 +42,10 @@ export interface ChangeOperation {
   baseRevisionId: string | null;
   record: Note | NoteType;
 }
-export interface LocalMeta { id: string; value: string }
+export interface LocalMeta {
+  id: string;
+  value: string;
+}
 
 // The callback may only await storage operations, never network or timers.
 // Both adapters commit all four stores together or roll everything back.
