@@ -10,6 +10,11 @@
   "engines": {
     "node": ">=22.12.0"
   },
+  "overrides": {
+    "@capacitor/cli": {
+      "tar": "8.1.3"
+    }
+  },
   "scripts": {
     "dev": "concurrently -k -n server,client \"npm run dev -w @my-notes/server\" \"npm run dev -w @my-notes/client\"",
     "build": "npm run build -w @my-notes/shared && npm run build -w @my-notes/server && npm run build -w @my-notes/client",
