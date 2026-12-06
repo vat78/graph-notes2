@@ -24,26 +24,44 @@ export interface SyncIssue {
   local: Note | NoteType;
   result: Exclude<PushResult, { status: 'accepted' }>;
 }
+type StoredSyncIssue = SyncIssue & { observedSequence?: number };
+
+const issueId = (operation: ChangeOperation, result: SyncIssue['result']) =>
+  JSON.stringify([
+    operation.operationId,
+    result.status,
+    result.status === 'conflict' ? result.current?.revisionId : result.message,
+  ]);
 
 // Prototype retention policy: immutable variants, no automatic pruning or merging.
 export async function readSyncIssues(tx: LocalTransaction): Promise<SyncIssue[]> {
-  return JSON.parse((await tx.getMeta('syncIssues')) || '[]');
+  return readIssues(tx, 'syncIssues');
+}
+async function readIssues(tx: LocalTransaction, metaKey: string): Promise<StoredSyncIssue[]> {
+  return JSON.parse((await tx.getMeta(metaKey)) || '[]');
 }
 async function retainIssue(
   tx: LocalTransaction,
   operation: ChangeOperation,
   result: SyncIssue['result'],
+  metaKey = 'syncIssues',
+  observedSequence?: number,
 ) {
-  const issues = await readSyncIssues(tx);
-  const variant = result.status === 'conflict' ? result.current?.revisionId : result.message;
-  const id = JSON.stringify([operation.operationId, result.status, variant]);
+  const issues = await readIssues(tx, metaKey);
+  const id = issueId(operation, result);
   if (issues.some((issue) => issue.id === id)) return;
   const local =
     operation.entity === 'note'
       ? await tx.getNote(operation.entityId)
       : await tx.getType(operation.entityId);
-  issues.push({ id, operation, local: local ?? operation.record, result });
-  await tx.putMeta('syncIssues', JSON.stringify(issues));
+  issues.push({
+    id,
+    operation,
+    local: local ?? operation.record,
+    result,
+    ...(observedSequence === undefined ? {} : { observedSequence }),
+  });
+  await tx.putMeta(metaKey, JSON.stringify(issues));
 }
 const key = (entity: ChangeOperation['entity'], id: string) => `${entity}:${id}`;
 const sameEntity = (op: ChangeOperation, entity: ChangeOperation['entity'], id: string) =>
@@ -129,6 +147,17 @@ export class SyncClient {
         const result = await this.transport.push(operation);
         if (result.status !== 'accepted') {
           await this.store.transaction(async (tx) => {
+            const observedKey = `observed:${operation.operationId}`;
+            const staged = await readIssues(tx, observedKey);
+            if (staged.length) {
+              const issues = await readSyncIssues(tx);
+              for (const { observedSequence: _sequence, ...issue } of staged) {
+                if (!issues.some((saved) => saved.id === issue.id))
+                  issues.push({ ...issue, operation });
+              }
+              await tx.putMeta('syncIssues', JSON.stringify(issues));
+              await tx.putMeta(observedKey, '');
+            }
             await retainIssue(tx, operation, result);
             const problemKey = `problem:${key(queued.entity, queued.entityId)}`;
             const observed = await tx.getMeta(problemKey);
@@ -180,9 +209,24 @@ export class SyncClient {
               createdAt: change.record.createdAt,
             }),
           );
-          const pending = (await tx.listOperations()).some((op) =>
-            sameEntity(op, queued.entity, queued.entityId),
-          );
+          const pendingOperations = (await tx.listOperations())
+            .filter((op) => sameEntity(op, queued.entity, queued.entityId))
+            .sort((a, b) => a.sequence - b.sequence);
+          const pending = pendingOperations.length > 0;
+          if (pending && remote) {
+            // Later remote revisions can still conflict with the next local edit.
+            const next = pendingOperations[0];
+            const nextKey = `observed:${next.operationId}`;
+            const variants = await readIssues(tx, nextKey);
+            for (const issue of await readIssues(tx, `observed:${queued.operationId}`)) {
+              if ((issue.observedSequence ?? 0) <= change.sequence) continue;
+              const id = issueId(next, issue.result);
+              if (!variants.some((saved) => saved.id === id))
+                variants.push({ ...issue, id, operation: next });
+            }
+            if (variants.length) await tx.putMeta(nextKey, JSON.stringify(variants));
+          }
+          await tx.putMeta(`observed:${queued.operationId}`, '');
           const current =
             queued.entity === 'note'
               ? await tx.getNote(queued.entityId)
@@ -267,14 +311,21 @@ export class SyncClient {
           }
           if (pending.length) {
             const result = { status: 'conflict' as const, current: change.record };
+            const pendingFirst = pending[0];
             const issues = await readSyncIssues(tx);
-            if (
-              first &&
-              issues.some((issue) => issue.operation.operationId === first.operationId)
-            ) {
-              const sending = await tx.getMeta(`sending:${first.operationId}`);
-              await retainIssue(tx, sending ? JSON.parse(sending) : first, result);
-            }
+            const sending = await tx.getMeta(`sending:${pendingFirst.operationId}`);
+            const confirmed = issues.some(
+              (issue) => issue.operation.operationId === pendingFirst.operationId,
+            );
+            // A pending request may already be accepted with its response lost.
+            // Stage every observed variant with the cursor until its outcome is known.
+            await retainIssue(
+              tx,
+              sending ? JSON.parse(sending) : pendingFirst,
+              result,
+              confirmed ? 'syncIssues' : `observed:${pendingFirst.operationId}`,
+              confirmed ? undefined : change.sequence,
+            );
             await tx.putMeta(`problem:${entityKey}`, JSON.stringify(result));
           } else {
             await put(tx, change.entity, change.record);
