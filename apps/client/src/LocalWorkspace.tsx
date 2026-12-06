@@ -42,7 +42,8 @@ export function LocalWorkspace({
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
-  const [editing, setEditing] = useState<string>();
+  const [editBase, setEditBase] = useState<Note>();
+  const editing = editBase?.id;
   const [editorVersion, setEditorVersion] = useState(0);
   const [draft, setDraft] = useState<NoteInput>({
     typeId: TYPE_NOTE,
@@ -97,12 +98,12 @@ export function LocalWorkspace({
   }
   const resetNote = () => {
     setEditorVersion((version) => version + 1);
-    setEditing(undefined);
+    setEditBase(undefined);
     setDraft({ typeId: TYPE_NOTE, text: '', textFormat: 'plain' });
   };
   const edit = (note: Note) => {
     setEditorVersion((version) => version + 1);
-    setEditing(note.id);
+    setEditBase(note);
     setDraft({
       typeId: note.typeId,
       title: note.title,
@@ -247,7 +248,7 @@ export function LocalWorkspace({
           <form
             onSubmit={(event: FormEvent) => {
               event.preventDefault();
-              void save(() => service.saveNote(draft, editing), resetNote);
+              void save(() => service.saveNote(draft, editing, editBase), resetNote);
             }}
           >
             <fieldset disabled={busy}>

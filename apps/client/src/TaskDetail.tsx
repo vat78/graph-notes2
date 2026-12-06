@@ -33,6 +33,10 @@ export function TaskDetail({
   onOpenReference,
   text,
   onTextChange,
+  composerVersion,
+  sending,
+  sendError,
+  onSend,
 }: {
   task: Note;
   feed: Note[];
@@ -44,8 +48,11 @@ export function TaskDetail({
   onOpenReference: (note: Note) => void;
   text: string;
   onTextChange: (text: string) => void;
+  composerVersion: number;
+  sending: boolean;
+  sendError: string;
+  onSend: () => Promise<boolean>;
 }) {
-  const [sending, setSending] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(false);
@@ -55,11 +62,6 @@ export function TaskDetail({
   const [due, setDue] = useState(taskDueDate(task) ?? '');
   const [closed, setClosed] = useState(task.fieldValues['field-closed'] === true);
   const composer = useRef<HTMLDivElement>(null);
-  const latestText = useRef(text);
-  const [composerVersion, setComposerVersion] = useState(0);
-  useLayoutEffect(() => {
-    latestText.current = text;
-  }, [text]);
   const messages = useRef<HTMLDivElement>(null);
   const followEnd = useRef(true);
   const lastMessageId = feed.at(-1)?.id;
@@ -114,26 +116,14 @@ export function TaskDetail({
   }
   async function send() {
     if (sending || !text.trim()) return;
-    setSending(true);
     setError('');
-    const sentText = text;
-    try {
-      await service.createTaskNote(task.id, sentText);
-      if (latestText.current === sentText) {
-        onTextChange('');
-        setComposerVersion((version) => version + 1);
-      }
-      followEnd.current = true;
-      await onChange();
+    followEnd.current = true;
+    if (await onSend()) {
       requestAnimationFrame(() =>
         composer.current
           ?.querySelector<HTMLElement>('[contenteditable="true"]')
           ?.focus({ preventScroll: true }),
       );
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
-    } finally {
-      setSending(false);
     }
   }
   return (
@@ -246,9 +236,9 @@ export function TaskDetail({
           </fieldset>
         </form>
       )}
-      {error && (
+      {(error || sendError) && (
         <p className="task-detail-error" role="alert">
-          {error}
+          {error || sendError}
         </p>
       )}
       <div
@@ -324,10 +314,7 @@ export function TaskDetail({
             format="plain"
             notes={notes}
             types={types}
-            onChange={(value) => {
-              latestText.current = value;
-              onTextChange(value);
-            }}
+            onChange={onTextChange}
             onSubmit={() => void send()}
           />
         </div>
