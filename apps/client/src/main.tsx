@@ -86,6 +86,7 @@ function App() {
       </div>
       <LocalWorkspace
         view={view}
+        onViewChange={setView}
         address={address}
         onAddressChange={(value) => {
           setAddress(value);

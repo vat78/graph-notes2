@@ -3,30 +3,7 @@ import { TYPE_USER } from '@my-notes/shared/local-notes';
 import type { Note } from '@my-notes/shared/notes';
 import { selectTasks, taskDueDate, type TaskPeriod } from './task-list';
 
-function TaskIcon({ kind }: { kind: 'calendar' | 'author' | 'done' | 'task' | 'down' }) {
-  const paths = {
-    calendar: 'M8 2v4m8-4v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14H3V6a2 2 0 0 1 2-2Zm3 10h2m4 0h2m-8 4h2',
-    author: 'M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2a8 8 0 0 1 16 0v2',
-    done: 'm7 12 3 3 7-7M21 12a9 9 0 1 1-5-8',
-    task: 'M9 6h11M9 12h11M9 18h7M4 6h.01M4 12h.01M4 18h.01',
-    down: 'm8 10 4 4 4-4',
-  };
-  return (
-    <svg
-      width="20"
-      height="20"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.7"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d={paths[kind]} />
-    </svg>
-  );
-}
+import { TaskIcon } from './TaskIcon';
 
 const periodLabels: Record<TaskPeriod, string> = {
   today: 'Сегодня',
@@ -36,7 +13,15 @@ const periodLabels: Record<TaskPeriod, string> = {
   all: 'Все даты',
 };
 
-export function TaskList({ notes }: { notes: Note[] }) {
+export function TaskList({
+  notes,
+  selectedId,
+  onSelect,
+}: {
+  notes: Note[];
+  selectedId?: string;
+  onSelect: (id: string) => void;
+}) {
   const [period, setPeriod] = useState<TaskPeriod>('week');
   const [showCompleted, setShowCompleted] = useState(false);
   const [authorId, setAuthorId] = useState('');
@@ -122,18 +107,25 @@ export function TaskList({ notes }: { notes: Note[] }) {
             const completed = task.fieldValues['field-closed'] === true;
             return (
               <li key={task.id} className={completed ? 'task-completed' : undefined}>
-                <span className="task-avatar" aria-hidden="true">
-                  <TaskIcon kind={completed ? 'done' : 'task'} />
-                </span>
-                <span className="task-title">{task.title}</span>
-                <span className="task-date">
-                  {due ? (
-                    <time dateTime={due}>{due.split('-').reverse().join('.')}</time>
-                  ) : (
-                    'Без даты'
-                  )}
-                </span>
-                {completed && <span className="sr-only">Завершена</span>}
+                <button
+                  type="button"
+                  className="task-row"
+                  aria-current={selectedId === task.id ? 'true' : undefined}
+                  onClick={() => onSelect(task.id)}
+                >
+                  <span className="task-avatar" aria-hidden="true">
+                    <TaskIcon kind={completed ? 'done' : 'task'} />
+                  </span>
+                  <span className="task-title">{task.title}</span>
+                  <span className="task-date">
+                    {due ? (
+                      <time dateTime={due}>{due.split('-').reverse().join('.')}</time>
+                    ) : (
+                      'Без даты'
+                    )}
+                  </span>
+                  {completed && <span className="sr-only">Завершена</span>}
+                </button>
               </li>
             );
           })}

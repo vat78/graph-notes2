@@ -9,6 +9,7 @@ import type {
   Versioned,
 } from './notes.js';
 import { readSyncIssues } from './sync.js';
+import { parseReferences } from './references.js';
 
 export const TYPE_NOTE = 'type-note';
 export const TYPE_USER = 'type-user';
@@ -25,6 +26,18 @@ export type TypeInput = Pick<
 const fail = (message: string): never => {
   throw new Error(message);
 };
+function noteSnapshot(note: Note | undefined) {
+  if (!note) return '';
+  const byKey = ([a]: [string, unknown], [b]: [string, unknown]) => a.localeCompare(b);
+  return JSON.stringify(
+    Object.entries({
+      ...note,
+      fieldValues: Object.entries(note.fieldValues).sort(byKey),
+    })
+      .filter(([, value]) => value !== undefined)
+      .sort(byKey),
+  );
+}
 function validDate(value: string) {
   return (
     /^\d{4}-\d{2}-\d{2}$/.test(value) &&
@@ -295,9 +308,11 @@ export class LocalNotes {
     });
   }
 
-  async saveNote(input: NoteInput, id?: string): Promise<Note> {
+  async saveNote(input: NoteInput, id?: string, expected?: Note): Promise<Note> {
     return this.store.transaction(async (tx) => {
       const previous = id ? ((await tx.getNote(id)) ?? fail('Запись не найдена.')) : undefined;
+      if (expected && noteSnapshot(previous) !== noteSnapshot(expected))
+        fail('Запись изменилась. Откройте редактирование заново.');
       if (previous?.deletedAt) fail('Запись удалена.');
       if (previous && previous.typeId !== input.typeId)
         fail('Смена типа записи пока не поддерживается.');
@@ -381,6 +396,37 @@ export class LocalNotes {
         if (newParent)
           await this.technical(tx, stamp, `У [[${newParent}]] добавлена подзадача [[${note.id}]].`);
       }
+      return note;
+    });
+  }
+
+  async createTaskNote(taskId: string, text: string): Promise<Note> {
+    return this.store.transaction(async (tx) => {
+      const task = await tx.getNote(taskId);
+      if (!task || task.deletedAt || task.typeId !== TYPE_TASK) fail('Задача недоступна.');
+      if (!text.trim()) fail('Введите текст заметки.');
+      const type = await tx.getType(TYPE_NOTE);
+      if (!type || type.deletedAt || type.referenceable) fail('Тип заметки недоступен.');
+      const author = await tx.getNote(DEMO_USER);
+      if (!author || author.deletedAt || author.typeId !== TYPE_USER)
+        fail('Тестовый пользователь недоступен.');
+      const stamp = await this.stamp(tx);
+      const note: Note = {
+        ...stamp,
+        id: this.uuid(),
+        typeId: TYPE_NOTE,
+        authorId: DEMO_USER,
+        timestamp: stamp.createdAt,
+        text: parseReferences(text, 'plain').some(
+          (part) => part.kind === 'reference' && part.targetId === taskId,
+        )
+          ? text
+          : `${text.trimEnd()}\n[[${taskId}]]`,
+        textFormat: 'plain',
+        fieldValues: {},
+      };
+      await tx.putNote(note);
+      await this.queue(tx, 'note', note);
       return note;
     });
   }

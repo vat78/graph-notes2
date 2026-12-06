@@ -13,7 +13,7 @@ import { openLocalNotes } from './storage/open';
 import { compareNotesNewestFirst } from './note-order';
 import { ReferenceEditor } from './ReferenceEditor';
 import { ReferenceText } from './ReferenceText';
-import { TaskList } from './TaskList';
+import { TaskWorkspace } from './TaskWorkspace';
 
 let opening: Promise<LocalNotes> | undefined;
 type Snapshot = Awaited<ReturnType<LocalNotes['snapshot']>>;
@@ -30,10 +30,12 @@ export function LocalWorkspace({
   view,
   address,
   onAddressChange,
+  onViewChange,
 }: {
   view: 'tasks' | 'records';
   address: string;
   onAddressChange: (value: string) => void;
+  onViewChange: (view: 'tasks' | 'records') => void;
 }) {
   const [service, setService] = useState<LocalNotes>();
   const [data, setData] = useState<Snapshot>();
@@ -49,6 +51,17 @@ export function LocalWorkspace({
   });
   const [typeEditing, setTypeEditing] = useState<string>();
   const [typeDraft, setTypeDraft] = useState<TypeInput>(newType);
+  const [recordTarget, setRecordTarget] = useState<string>();
+  useEffect(() => {
+    if (view !== 'records' || !recordTarget) return;
+    const frame = requestAnimationFrame(() => {
+      const card = document.getElementById(`note-${recordTarget}`);
+      card?.scrollIntoView({ block: 'center' });
+      card?.focus({ preventScroll: true });
+      setRecordTarget(undefined);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [view, recordTarget]);
   useEffect(() => {
     let active = true;
     opening ??= openLocalNotes();
@@ -123,7 +136,17 @@ export function LocalWorkspace({
             : 'Открытие хранилища…'}
         </p>
       ) : view === 'tasks' ? (
-        <TaskList notes={data.notes} />
+        <TaskWorkspace
+          notes={data.notes}
+          types={data.types}
+          references={data.references}
+          service={service}
+          onChange={async () => setData(await service.snapshot())}
+          onShowRecord={(note) => {
+            setRecordTarget(note.id);
+            onViewChange('records');
+          }}
+        />
       ) : (
         <>
           <p className="hint">Хранилище: {service.store.kind} · Пользователь прототипа</p>

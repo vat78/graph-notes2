@@ -6,11 +6,13 @@ export function ReferenceText({
   format,
   notes,
   types,
+  onNavigate,
 }: {
   text: string;
   format: Note['textFormat'];
   notes: Note[];
   types: NoteType[];
+  onNavigate?: (note: Note) => void;
 }) {
   return (
     <span className="note-text">
@@ -23,6 +25,14 @@ export function ReferenceText({
             className="note-reference"
             href={`#note-${target.id}`}
             title={part.targetId}
+            onClick={
+              onNavigate
+                ? (event) => {
+                    event.preventDefault();
+                    onNavigate(target);
+                  }
+                : undefined
+            }
           >
             <span aria-hidden="true">{types.find((type) => type.id === target.typeId)?.icon}</span>
             {'\u00a0'}

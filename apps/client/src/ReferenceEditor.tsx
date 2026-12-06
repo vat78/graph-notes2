@@ -35,6 +35,11 @@ type EditorProps = {
   types: NoteType[];
   onChange: (text: string) => void;
   disabled?: boolean;
+  compact?: boolean;
+  label?: string;
+  placeholder?: string;
+  onSubmit?: () => void;
+  portalContainer?: HTMLElement | null;
 };
 
 export function ReferenceEditor(props: EditorProps) {
@@ -56,7 +61,19 @@ export function ReferenceEditor(props: EditorProps) {
   );
 }
 
-function EditorInput({ text, format, notes, types, onChange, disabled = false }: EditorProps) {
+function EditorInput({
+  text,
+  format,
+  notes,
+  types,
+  onChange,
+  disabled = false,
+  compact = false,
+  label = 'Текст записи',
+  placeholder,
+  onSubmit,
+  portalContainer,
+}: EditorProps) {
   const [editor] = useLexicalComposerContext();
   const input = useRef<HTMLDivElement>(null);
   useEffect(() => editor.setEditable(!disabled), [editor, disabled]);
@@ -154,7 +171,7 @@ function EditorInput({ text, format, notes, types, onChange, disabled = false }:
       window.visualViewport?.removeEventListener('scroll', position);
       observer.disconnect();
     };
-  }, [open, cursor, text, count]);
+  }, [open, cursor, text, count, portalContainer]);
 
   function insert(targetId: string) {
     if (!search) return;
@@ -172,16 +189,22 @@ function EditorInput({ text, format, notes, types, onChange, disabled = false }:
     input.current?.focus({ preventScroll: true });
   }
 
-  const commands = useRef({ search, active, queryKey, composing, insert });
+  const commands = useRef({ search, active, queryKey, composing, insert, onSubmit });
   useLayoutEffect(() => {
-    commands.current = { search, active, queryKey, composing, insert };
+    commands.current = { search, active, queryKey, composing, insert, onSubmit };
   });
   useEffect(() => {
     return editor.registerCommand(
       KEY_DOWN_COMMAND,
       (event) => {
         const current = commands.current;
-        if (!current.search || current.composing || event.isComposing) return false;
+        if (current.composing || event.isComposing) return false;
+        if (current.onSubmit && event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+          event.preventDefault();
+          current.onSubmit();
+          return true;
+        }
+        if (!current.search) return false;
         if (event.key === 'Escape') {
           event.preventDefault();
           setDismissed(true);
@@ -204,14 +227,20 @@ function EditorInput({ text, format, notes, types, onChange, disabled = false }:
   return (
     <>
       <div className="reference-editor-field">
-        <span id={`${id}-label`}>Текст</span>
+        {!compact && <span id={`${id}-label`}>Текст</span>}
         <PlainTextPlugin
           ErrorBoundary={LexicalErrorBoundary}
           contentEditable={
             <ContentEditable
               ref={input}
               className="reference-editor-input"
-              aria-label="Текст записи"
+              aria-label={label}
+              aria-placeholder={placeholder ?? ''}
+              placeholder={
+                <div className="reference-editor-placeholder" aria-hidden="true">
+                  {placeholder}
+                </div>
+              }
               aria-describedby={`${id}-help`}
               aria-autocomplete="list"
               aria-controls={open ? `${id}-list` : undefined}
@@ -235,7 +264,7 @@ function EditorInput({ text, format, notes, types, onChange, disabled = false }:
         />
         <HistoryPlugin />
       </div>
-      <p className="hint" id={`${id}-help`}>
+      <p className={compact ? 'sr-only' : 'hint'} id={`${id}-help`}>
         Для ссылки введите #, @ или символ типа и минимум две буквы. ↑↓ — выбор, Enter или Tab —
         вставка, Escape — закрыть.
       </p>
@@ -269,12 +298,14 @@ function EditorInput({ text, format, notes, types, onChange, disabled = false }:
               <output id={`${id}-list`}>Подходящих записей нет.</output>
             )}
           </div>,
-          document.body,
+          portalContainer ?? document.body,
         )}
-      <div className="reference-preview" aria-label="Предпросмотр текста">
-        <p className="hint">Предпросмотр ссылок · Разметка показана буквально</p>
-        <ReferenceText text={text} format={format} notes={notes} types={types} />
-      </div>
+      {!compact && (
+        <div className="reference-preview" aria-label="Предпросмотр текста">
+          <p className="hint">Предпросмотр ссылок · Разметка показана буквально</p>
+          <ReferenceText text={text} format={format} notes={notes} types={types} />
+        </div>
+      )}
     </>
   );
 }
