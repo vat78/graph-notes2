@@ -61,6 +61,7 @@ export function TaskDetail({
   const [editingNote, setEditingNote] = useState<Note>();
   const [editBase, setEditBase] = useState(task);
   const [title, setTitle] = useState(task.title ?? '');
+  const [description, setDescription] = useState(task.text);
   const [due, setDue] = useState(taskDueDate(task) ?? '');
   const [closed, setClosed] = useState(task.fieldValues['field-closed'] === true);
   const composer = useRef<HTMLDivElement>(null);
@@ -84,7 +85,12 @@ export function TaskDetail({
   const author = notes.find(
     (note) => note.id === task.authorId && note.typeId === TYPE_USER && !note.deletedAt,
   );
-  async function updateTask(values: { title: string; due: string; closed: boolean }) {
+  async function updateTask(values: {
+    title: string;
+    description: string;
+    due: string;
+    closed: boolean;
+  }) {
     setSaving(true);
     setError('');
     try {
@@ -98,7 +104,7 @@ export function TaskDetail({
       const input: NoteInput = {
         typeId: current.typeId,
         title: values.title,
-        text: current.text,
+        text: values.description,
         textFormat: current.textFormat,
         timestamp: current.timestamp,
         parentId: current.parentId,
@@ -152,6 +158,7 @@ export function TaskDetail({
               onClick={() =>
                 void updateTask({
                   title: task.title ?? '',
+                  description: task.text,
                   due: taskDueDate(task) ?? '',
                   closed: !completed,
                 })
@@ -183,6 +190,7 @@ export function TaskDetail({
           disabled={saving || sending}
           onClick={() => {
             setTitle(task.title ?? '');
+            setDescription(task.text);
             setEditBase(task);
             setDue(taskDueDate(task) ?? '');
             setClosed(completed);
@@ -193,6 +201,17 @@ export function TaskDetail({
           <TaskIcon kind="edit" />
         </button>
       </header>
+      {!editing && task.text && (
+        <section className="task-description" aria-label="Описание задачи">
+          <ReferenceText
+            text={task.text}
+            format={task.textFormat}
+            notes={notes}
+            types={types}
+            onNavigate={onOpenReference}
+          />
+        </section>
+      )}
       <div className="task-detail-actions">
         <button type="button" className="secondary" onClick={onCreateSubtask} disabled={saving}>
           <TaskIcon kind="add" />
@@ -204,7 +223,7 @@ export function TaskDetail({
           className="task-edit"
           onSubmit={(event) => {
             event.preventDefault();
-            void updateTask({ title, due, closed });
+            void updateTask({ title, description, due, closed });
           }}
         >
           <fieldset disabled={saving || sending}>
@@ -218,6 +237,19 @@ export function TaskDetail({
                 onChange={(event) => setTitle(event.target.value)}
               />
             </label>
+            <div className="reference-editor-field">
+              <span>Описание задачи</span>
+              <ReferenceEditor
+                text={description}
+                format={editBase.textFormat}
+                notes={notes}
+                types={types}
+                onChange={setDescription}
+                compact
+                label="Описание задачи"
+                disabled={saving || sending}
+              />
+            </div>
             <label>
               Срок
               <input
