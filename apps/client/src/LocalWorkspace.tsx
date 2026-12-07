@@ -29,11 +29,15 @@ const newType = (): TypeInput => ({
 export function LocalWorkspace({
   view,
   address,
+  apiToken,
+  onApiTokenChange,
   onAddressChange,
   onViewChange,
 }: {
   view: 'tasks' | 'projects' | 'records';
   address: string;
+  apiToken: string;
+  onApiTokenChange: (value: string) => void;
   onAddressChange: (value: string) => void;
   onViewChange: (view: 'tasks' | 'projects' | 'records') => void;
 }) {
@@ -169,6 +173,19 @@ export function LocalWorkspace({
               autoCapitalize="none"
             />
           </label>
+          <label>
+            Ключ доступа
+            <input
+              aria-label="Ключ доступа"
+              type="password"
+              value={apiToken}
+              disabled={busy}
+              onChange={(event) => onApiTokenChange(event.target.value.trim())}
+              spellCheck={false}
+              autoCapitalize="none"
+              autoComplete="off"
+            />
+          </label>
           <button
             type="button"
             disabled={busy}
@@ -179,7 +196,7 @@ export function LocalWorkspace({
               void (async () => {
                 let succeeded = false;
                 try {
-                  const transport = await httpTransport(service.store, address);
+                  const transport = await httpTransport(service.store, address, apiToken);
                   await new SyncClient(service.store, transport).run();
                   succeeded = true;
                 } catch (reason) {

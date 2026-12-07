@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -8,18 +8,23 @@ export interface ServerConfig {
   databasePath: string;
   corsOrigins: string[];
   logFile: string;
+  apiToken: string;
 }
 
-export function loadConfig(
-  filePath = fileURLToPath(new URL('../config.json', import.meta.url)),
-): ServerConfig {
-  const configPath = resolve(filePath);
+export function loadConfig(filePath?: string): ServerConfig {
+  const localPath = fileURLToPath(new URL('../config.local.json', import.meta.url));
+  const configPath = resolve(
+    filePath ??
+      (existsSync(localPath)
+        ? localPath
+        : fileURLToPath(new URL('../config.json', import.meta.url))),
+  );
   try {
     const value: unknown = JSON.parse(readFileSync(configPath, 'utf8'));
     if (!value || typeof value !== 'object' || Array.isArray(value))
       throw new Error('Ожидается JSON-объект.');
     const config = value as Record<string, unknown>;
-    const keys = ['host', 'port', 'databasePath', 'corsOrigins', 'logFile'];
+    const keys = ['host', 'port', 'databasePath', 'corsOrigins', 'logFile', 'apiToken'];
     for (const key of Object.keys(config)) {
       if (!keys.includes(key)) throw new Error(`Неизвестная настройка: ${key}.`);
     }
@@ -47,12 +52,14 @@ export function loadConfig(
     const directory = dirname(configPath);
     const databasePath = config.databasePath as string;
     const logFile = config.logFile as string;
+    const apiToken = readApiToken(config.apiToken);
     return {
       host: config.host as string,
       port: config.port,
       databasePath: databasePath === ':memory:' ? databasePath : resolve(directory, databasePath),
       corsOrigins: config.corsOrigins as string[],
       logFile: logFile === ':none:' ? logFile : resolve(directory, logFile),
+      apiToken,
     };
   } catch (error) {
     throw new Error(
@@ -62,6 +69,12 @@ export function loadConfig(
       },
     );
   }
+}
+
+export function readApiToken(value: unknown): string {
+  if (typeof value !== 'string' || !/^[A-Za-z0-9._~+/-]{32,256}={0,2}$/.test(value))
+    throw new Error('apiToken: укажите случайный ключ доступа (32–256 символов Bearer token).');
+  return value;
 }
 
 function isHttpOrigin(value: string): boolean {

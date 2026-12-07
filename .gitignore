@@ -9,3 +9,4 @@ dist/
 build/
 local.properties
 data/
+/apps/server/config.local.json

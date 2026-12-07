@@ -8,5 +8,6 @@
     "http://localhost",
     "https://localhost"
   ],
-  "logFile": "data/my-notes.log"
+  "logFile": "data/my-notes.log",
+  "apiToken": ""
 }

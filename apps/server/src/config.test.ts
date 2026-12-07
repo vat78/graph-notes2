@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { loadConfig } from './config.js';
 import { createApp } from './app.js';
@@ -12,15 +13,12 @@ const settings = {
   databasePath: 'storage/server.sqlite',
   corsOrigins: ['https://notes.example.com'],
   logFile: 'logs/server.log',
+  apiToken: 'test-access-key-'.repeat(3),
 };
 
-test('the checked-in config preserves the local server defaults', () => {
-  const config = loadConfig();
-  assert.equal(config.host, '127.0.0.1');
-  assert.equal(config.port, 3000);
-  assert.ok(config.databasePath.endsWith('/apps/server/data/my-notes.sqlite'));
-  assert.ok(config.logFile.endsWith('/apps/server/data/my-notes.log'));
-  assert.ok(config.corsOrigins.includes('https://localhost'));
+test('the checked-in config is a template and refuses to start without a secret', () => {
+  const template = fileURLToPath(new URL('../config.json', import.meta.url));
+  assert.throws(() => loadConfig(template), /apiToken/);
 });
 
 test('config paths use the config directory and configure SQLite, CORS and logging', async () => {
@@ -34,13 +32,24 @@ test('config paths use the config directory and configure SQLite, CORS and loggi
   try {
     const allowed = await app.inject({
       url: '/health',
-      headers: { origin: settings.corsOrigins[0] },
+      headers: { authorization: `Bearer ${settings.apiToken}`, origin: settings.corsOrigins[0] },
     });
     assert.equal(allowed.statusCode, 200);
     assert.equal(allowed.headers['access-control-allow-origin'], settings.corsOrigins[0]);
-    const denied = await app.inject({ url: '/health', headers: { origin: 'https://localhost' } });
+    const denied = await app.inject({
+      url: '/health',
+      headers: { authorization: `Bearer ${settings.apiToken}`, origin: 'https://localhost' },
+    });
     assert.equal(denied.headers['access-control-allow-origin'], undefined);
-    assert.deepEqual((await app.inject('/sync/changes')).json().changes, []);
+    assert.deepEqual(
+      (
+        await app.inject({
+          url: '/sync/changes',
+          headers: { authorization: `Bearer ${settings.apiToken}` },
+        })
+      ).json().changes,
+      [],
+    );
   } finally {
     await app.close();
     try {
@@ -83,6 +92,10 @@ test('missing, malformed and invalid configs fail with the file path and setting
       assert.throws(() => loadConfig(filePath), /JSON-объект/);
     }
     const invalid = [
+      ['apiToken', undefined],
+      ['apiToken', ''],
+      ['apiToken', 'short'],
+      ['apiToken', 'word '.repeat(10)],
       ['host', undefined],
       ['host', ''],
       ['host', 42],

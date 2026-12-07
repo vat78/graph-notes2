@@ -6,6 +6,7 @@ import {
   type SyncTransport,
 } from '@my-notes/shared/sync';
 import type { ChangeOperation, LocalStore } from '@my-notes/shared/notes';
+import { serverRequest } from './server-connection';
 
 function isChange(value: unknown): value is ServerChange {
   if (!value || typeof value !== 'object') return false;
@@ -19,7 +20,11 @@ function isChange(value: unknown): value is ServerChange {
     !!c.record.revisionId
   );
 }
-export async function httpTransport(store: LocalStore, address: string): Promise<SyncTransport> {
+export async function httpTransport(
+  store: LocalStore,
+  address: string,
+  apiToken: string,
+): Promise<SyncTransport> {
   const base = new URL(address.trim());
   if (!['http:', 'https:'].includes(base.protocol) || base.username || base.password)
     throw new Error('Укажите адрес сервера HTTP или HTTPS без пароля.');
@@ -31,15 +36,14 @@ export async function httpTransport(store: LocalStore, address: string): Promise
       );
   });
   async function request(path: string, operation?: ChangeOperation): Promise<unknown> {
-    const response = await fetch(new URL(path, base), {
-      method: operation ? 'POST' : 'GET',
-      headers: operation ? { 'Content-Type': 'application/json' } : undefined,
-      body: operation ? JSON.stringify(operation) : undefined,
-      cache: 'no-store',
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!response.ok) throw new Error(`Сервер ответил HTTP ${response.status}. Очередь сохранена.`);
-    return response.json();
+    try {
+      const response = await serverRequest(address, apiToken, path, operation);
+      return await response.json();
+    } catch (error) {
+      throw new Error(
+        `${error instanceof Error ? error.message : String(error)} Очередь сохранена.`,
+      );
+    }
   }
   return {
     push: async (operation) => {

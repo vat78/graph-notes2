@@ -4,6 +4,7 @@ import { Capacitor } from '@capacitor/core';
 import { isHealthResponse } from '@my-notes/shared/health';
 import './style.css';
 import { LocalWorkspace } from './LocalWorkspace';
+import { readServerToken, saveServerToken, serverRequest } from './server-connection';
 
 const views = ['tasks', 'projects', 'records'] as const;
 const viewLabels = { tasks: 'Список задач', projects: 'Проекты', records: 'Записи' };
@@ -16,20 +17,14 @@ function App() {
       'http://localhost:3000',
   );
   const [pending, setPending] = useState(false);
+  const [apiToken, setApiToken] = useState(() => readServerToken(localStorage, address));
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   async function check(event: FormEvent) {
     event.preventDefault();
     setPending(true);
     setResult(null);
     try {
-      const base = new URL(address.trim());
-      if (!['http:', 'https:'].includes(base.protocol))
-        throw new Error('Укажите адрес HTTP или HTTPS.');
-      const response = await fetch(new URL('/health', base), {
-        signal: AbortSignal.timeout(8000),
-        cache: 'no-store',
-      });
-      if (!response.ok) throw new Error(`Сервер ответил HTTP ${response.status}.`);
+      const response = await serverRequest(address, apiToken, '/health');
       const data: unknown = await response.json();
       if (!isHealthResponse(data)) throw new Error('Сервер вернул несовместимый ответ.');
       setResult({ ok: true, text: 'Соединение установлено. Сервер «Мои заметки» работает.' });
@@ -92,8 +87,16 @@ function App() {
         view={view}
         onViewChange={setView}
         address={address}
+        apiToken={apiToken}
+        onApiTokenChange={(value) => {
+          setApiToken(value);
+          saveServerToken(localStorage, address, value);
+          setResult(null);
+        }}
         onAddressChange={(value) => {
           setAddress(value);
+          setApiToken(readServerToken(localStorage, value));
+          setResult(null);
           localStorage.setItem('serverAddress', value);
         }}
       />
