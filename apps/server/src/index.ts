@@ -1,16 +1,27 @@
+import { parseArgs } from 'node:util';
 import { createApp } from './app.js';
-const app = createApp();
+import { loadConfig } from './config.js';
+
 try {
-  await app.listen({
-    port: Number(process.env.PORT ?? 3000),
-    host: process.env.HOST ?? '127.0.0.1',
-  });
+  const { values } = parseArgs({ options: { config: { type: 'string' } } });
+  const config = loadConfig(values.config);
+  const app = createApp(config);
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+    process.once(signal, () => {
+      void app.close();
+    });
+  }
+  try {
+    await app.listen({
+      port: config.port,
+      host: config.host,
+    });
+  } catch (error) {
+    app.log.error(error);
+    await app.close();
+    process.exitCode = 1;
+  }
 } catch (error) {
-  app.log.error(error);
+  console.error((error as Error).message);
   process.exitCode = 1;
-}
-for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-  process.once(signal, () => {
-    void app.close();
-  });
 }

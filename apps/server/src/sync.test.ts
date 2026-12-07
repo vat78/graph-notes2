@@ -57,7 +57,7 @@ function operation(
 test('HTTP exchange persists revisions, receipts and ordered tombstones across server restart', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'notes-server-'));
   const databasePath = join(directory, 'server.sqlite');
-  let app = createApp({ databasePath });
+  let app = createApp({ corsOrigins: ['https://localhost'], logFile: ':none:', databasePath });
   const push = async (op: ChangeOperation): Promise<PushResult> => {
     const response = await app.inject({ method: 'POST', url: '/sync/operations', payload: op });
     assert.equal(response.statusCode, 200);
@@ -91,7 +91,7 @@ test('HTTP exchange persists revisions, receipts and ordered tombstones across s
     const deleted = await push(deletion);
     assert.equal(deleted.status, 'accepted');
     await app.close();
-    app = createApp({ databasePath });
+    app = createApp({ corsOrigins: ['https://localhost'], logFile: ':none:', databasePath });
     assert.deepEqual(await push(create), accepted);
     assert.deepEqual(await push(deletion), deleted);
     const response = await app.inject('/sync/changes?cursor=4');
@@ -124,7 +124,11 @@ test('HTTP exchange persists revisions, receipts and ordered tombstones across s
 });
 
 test('server enforces deletion rules, title uniqueness and pagination', async () => {
-  const app = createApp({ databasePath: ':memory:' });
+  const app = createApp({
+    corsOrigins: ['https://localhost'],
+    logFile: ':none:',
+    databasePath: ':memory:',
+  });
   const push = async (record: Note | NoteType, entity: ChangeOperation['entity'] = 'note') =>
     (
       await app.inject({
@@ -159,7 +163,11 @@ test('server enforces deletion rules, title uniqueness and pagination', async ()
 });
 
 test('server blocks deleting parents and atomically tombstones entire technical notes with the target', async () => {
-  const app = createApp({ databasePath: ':memory:' });
+  const app = createApp({
+    corsOrigins: ['https://localhost'],
+    logFile: ':none:',
+    databasePath: ':memory:',
+  });
   const push = async (
     record: Note | NoteType,
     entity: ChangeOperation['entity'] = 'note',
@@ -235,7 +243,7 @@ test('server blocks deleting parents and atomically tombstones entire technical 
 test('competing edits and deletion ignore device clocks; frozen conflict receipts survive later changes and restart', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'notes-conflicts-'));
   const databasePath = join(directory, 'server.sqlite');
-  let app = createApp({ databasePath });
+  let app = createApp({ corsOrigins: ['https://localhost'], logFile: ':none:', databasePath });
   const push = async (op: ChangeOperation): Promise<PushResult> =>
     (await app.inject({ method: 'POST', url: '/sync/operations', payload: op })).json();
   const accept = async (op: ChangeOperation) => {
@@ -271,7 +279,7 @@ test('competing edits and deletion ignore device clocks; frozen conflict receipt
     });
     assert.deepEqual(await push(editAgainstDelete), { status: 'conflict', current: deleted });
     await app.close();
-    app = createApp({ databasePath });
+    app = createApp({ corsOrigins: ['https://localhost'], logFile: ':none:', databasePath });
     assert.deepEqual(await push(losingEdit), conflict);
     assert.deepEqual(await push(losingDelete), { status: 'conflict', current: winner });
     assert.equal((await push(operation({ ...deleted, deletedAt: null }))).status, 'rejected');
@@ -288,7 +296,7 @@ test('competing edits and deletion ignore device clocks; frozen conflict receipt
 test('failed server commit rolls back record, journal and receipt; exact request succeeds after restart', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'notes-rollback-'));
   const databasePath = join(directory, 'server.sqlite');
-  let app = createApp({ databasePath });
+  let app = createApp({ corsOrigins: ['https://localhost'], logFile: ':none:', databasePath });
   const db = new DatabaseSync(databasePath);
   const push = (op: ChangeOperation) =>
     app.inject({ method: 'POST', url: '/sync/operations', payload: op });
@@ -308,7 +316,7 @@ test('failed server commit rolls back record, journal and receipt; exact request
     assert.equal(db.prepare('SELECT count(*) AS n FROM changes').get()!.n, 3);
     db.exec('DROP TRIGGER fail_journal');
     await app.close();
-    app = createApp({ databasePath });
+    app = createApp({ corsOrigins: ['https://localhost'], logFile: ':none:', databasePath });
     const accepted = (await push(request)).json();
     assert.equal(accepted.status, 'accepted');
     assert.deepEqual((await push(request)).json(), accepted);
@@ -321,7 +329,11 @@ test('failed server commit rolls back record, journal and receipt; exact request
 });
 
 test('technical tombstone joins an identical target cascade without a second journal event', async () => {
-  const app = createApp({ databasePath: ':memory:' });
+  const app = createApp({
+    corsOrigins: ['https://localhost'],
+    logFile: ':none:',
+    databasePath: ':memory:',
+  });
   const push = async (op: ChangeOperation): Promise<PushResult> =>
     (await app.inject({ method: 'POST', url: '/sync/operations', payload: op })).json();
   const accept = async (op: ChangeOperation) => {

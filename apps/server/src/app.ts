@@ -1,23 +1,21 @@
-import { mkdirSync } from 'node:fs';
+import { createWriteStream, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { Writable } from 'node:stream';
 import { SyncStore } from './sync-store.js';
 import { isOperation } from '@my-notes/shared/sync';
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import type { HealthResponse } from '@my-notes/shared/health';
+import type { ServerConfig } from './config.js';
 
-export function createApp(options: { databasePath?: string } = {}) {
-  const path = options.databasePath ?? process.env.DATABASE_PATH ?? 'data/my-notes.sqlite';
+export function createApp(options: Pick<ServerConfig, 'databasePath' | 'corsOrigins' | 'logFile'>) {
+  const path = options.databasePath;
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
   const store = new SyncStore(path);
-  const app = Fastify({ logger: true });
+  const logStream = createLogStream(options.logFile);
+  const app = Fastify({ logger: { stream: logStream } });
   app.register(cors, {
-    origin: (
-      process.env.CORS_ORIGINS ??
-      'http://localhost:5173,http://127.0.0.1:5173,http://localhost,https://localhost'
-    )
-      .split(',')
-      .map((value) => value.trim()),
+    origin: options.corsOrigins,
     methods: ['GET', 'POST'],
   });
   app.get('/health', async (): Promise<HealthResponse> => ({
@@ -27,6 +25,7 @@ export function createApp(options: { databasePath?: string } = {}) {
   }));
   app.addHook('onClose', async () => {
     store.close();
+    if (logStream !== process.stdout) await new Promise<void>((resolve) => logStream.end(resolve));
   });
   app.post('/sync/operations', async (request, reply) => {
     if (!isOperation(request.body))
@@ -40,4 +39,20 @@ export function createApp(options: { databasePath?: string } = {}) {
     return store.pull(cursor);
   });
   return app;
+}
+
+function createLogStream(filePath: string): Writable {
+  if (filePath === ':none:') return process.stdout;
+  mkdirSync(dirname(filePath), { recursive: true });
+  const fileStream = createWriteStream(filePath, { flags: 'a' });
+  return new Writable({
+    write(chunk, _encoding, callback) {
+      fileStream.write(chunk);
+      process.stdout.write(chunk);
+      callback();
+    },
+    final(callback) {
+      fileStream.end(callback);
+    },
+  });
 }
