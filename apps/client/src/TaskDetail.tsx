@@ -59,6 +59,8 @@ export function TaskDetail({
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(false);
   const [editingNote, setEditingNote] = useState<Note>();
+  const [showTechnical, setShowTechnical] = useState(false);
+  const visibleFeed = showTechnical ? feed : feed.filter((note) => note.typeId !== TYPE_TECHNICAL);
   const [editBase, setEditBase] = useState(task);
   const [title, setTitle] = useState(task.title ?? '');
   const [description, setDescription] = useState(task.text);
@@ -67,11 +69,11 @@ export function TaskDetail({
   const composer = useRef<HTMLDivElement>(null);
   const messages = useRef<HTMLDivElement>(null);
   const followEnd = useRef(true);
-  const lastMessageId = feed.at(-1)?.id;
+  const lastMessageId = visibleFeed.at(-1)?.id;
   useLayoutEffect(() => {
     if (followEnd.current && messages.current)
       messages.current.scrollTop = messages.current.scrollHeight;
-  }, [lastMessageId]);
+  }, [lastMessageId, showTechnical]);
   useLayoutEffect(() => {
     const node = messages.current;
     if (!node) return;
@@ -217,6 +219,16 @@ export function TaskDetail({
           <TaskIcon kind="add" />
           Добавить подзадачу
         </button>
+        <button
+          type="button"
+          className="task-icon-button task-technical-filter"
+          aria-label="Показывать технические заметки"
+          title={showTechnical ? 'Скрыть технические заметки' : 'Показать технические заметки'}
+          aria-pressed={showTechnical}
+          onClick={() => setShowTechnical(!showTechnical)}
+        >
+          <TaskIcon kind="hammer" />
+        </button>
       </div>
       {editing && (
         <form
@@ -289,9 +301,9 @@ export function TaskDetail({
           if (node) followEnd.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
         }}
       >
-        {feed.length ? (
+        {visibleFeed.length ? (
           <ol aria-label="Связанные заметки">
-            {feed.map((note) => {
+            {visibleFeed.map((note) => {
               const type = types.find((type) => type.id === note.typeId)!;
               return (
                 <li
@@ -334,7 +346,9 @@ export function TaskDetail({
             })}
           </ol>
         ) : (
-          <p className="task-feed-empty">Заметок пока нет</p>
+          <p className="task-feed-empty">
+            {feed.length ? 'Нет заметок для отображения' : 'Заметок пока нет'}
+          </p>
         )}
       </div>
       <form

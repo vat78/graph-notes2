@@ -11,6 +11,7 @@ export function TaskIcon({
     | 'edit'
     | 'send'
     | 'circle'
+    | 'hammer'
     | 'add';
 }) {
   const paths = {
@@ -24,6 +25,7 @@ export function TaskIcon({
     edit: 'm15 4 5 5M4 20l1-6L16 3a2 2 0 0 1 5 5L10 19l-6 1Z',
     send: 'm4 4 17 8-17 8 3-8-3-8Zm3 8h14',
     circle: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
+    hammer: 'm15 3 6 6-3 3-2-2-9 11-4-4 11-9-3-3 4-2Z',
   };
   return (
     <svg

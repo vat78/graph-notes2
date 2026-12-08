@@ -4,11 +4,13 @@ import type { Note } from '@my-notes/shared/notes';
 
 export function TaskCreateDialog({
   parent,
+  project = false,
   service,
   onSaved,
   onCancel,
 }: {
   parent?: Note;
+  project?: boolean;
   service: LocalNotes;
   onSaved: (task: Note) => Promise<void>;
   onCancel: () => void;
@@ -72,7 +74,9 @@ export function TaskCreateDialog({
         }}
       >
         <header>
-          <h2 id={titleId}>{parent ? 'Новая подзадача' : 'Новый проект'}</h2>
+          <h2 id={titleId}>
+            {parent ? 'Новая подзадача' : project ? 'Новый проект' : 'Новая задача'}
+          </h2>
         </header>
         <div className="note-edit-body">
           {parent && <p className="hint">Родитель: {parent.title}</p>}

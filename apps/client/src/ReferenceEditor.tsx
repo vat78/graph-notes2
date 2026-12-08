@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { referenceSearch } from '@my-notes/shared/references';
+import { TYPE_TASK } from '@my-notes/shared/local-notes';
 import type { Note, NoteType } from '@my-notes/shared/notes';
 import { ReferenceText } from './ReferenceText';
 import { LexicalComposer } from '@lexical/react/LexicalComposer';
@@ -86,7 +87,15 @@ function EditorInput({
   const [selection, setSelection] = useState({ query: '', index: 0 });
   const search =
     !disabled && focused && !dismissed && !composing && cursor !== undefined
-      ? referenceSearch(text, format, cursor, notes, types)
+      ? referenceSearch(
+          text,
+          format,
+          cursor,
+          notes.filter(
+            (note) => note.typeId !== TYPE_TASK || note.fieldValues['field-closed'] !== true,
+          ),
+          types,
+        )
       : undefined;
   const onChangeRef = useRef(onChange);
   const emittedSource = useRef(text);

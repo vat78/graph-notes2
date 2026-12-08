@@ -21,7 +21,7 @@ export function TaskList({
   selectedId,
   onSelect,
   tree = false,
-  onCreateProject,
+  onCreateTask,
   expanded,
   onToggle,
 }: {
@@ -29,7 +29,7 @@ export function TaskList({
   selectedId?: string;
   onSelect: (id: string) => void;
   tree?: boolean;
-  onCreateProject?: () => void;
+  onCreateTask: () => void;
   expanded: ReadonlySet<string>;
   onToggle: (id: string) => void;
 }) {
@@ -114,17 +114,15 @@ export function TaskList({
         >
           <TaskIcon kind="done" />
         </button>
-        {tree && (
-          <button
-            type="button"
-            className="task-completed-filter project-add"
-            aria-label="Добавить проект"
-            title="Добавить проект"
-            onClick={onCreateProject}
-          >
-            <TaskIcon kind="add" />
-          </button>
-        )}
+        <button
+          type="button"
+          className="task-completed-filter task-add"
+          aria-label={tree ? 'Добавить проект' : 'Добавить задачу'}
+          title={tree ? 'Добавить проект' : 'Добавить задачу'}
+          onClick={onCreateTask}
+        >
+          <TaskIcon kind="add" />
+        </button>
       </fieldset>
       {tree ? (
         branches.length ? (

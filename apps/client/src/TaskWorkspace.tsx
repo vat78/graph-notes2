@@ -70,6 +70,7 @@ export function TaskWorkspace({
       {creating && (
         <TaskCreateDialog
           parent={creating.parent}
+          project={tree}
           service={service}
           onCancel={() => setCreating(undefined)}
           onSaved={async (created) => {
@@ -92,7 +93,7 @@ export function TaskWorkspace({
           selectedId={task?.id}
           onSelect={setSelectedId}
           tree={tree}
-          onCreateProject={() => setCreating({})}
+          onCreateTask={() => setCreating({})}
           expanded={expanded}
           onToggle={(id) =>
             setExpanded((current) => {
