@@ -64,8 +64,8 @@ test('search chooses the nearest trigger regardless of type order or symbol leng
     for (const types of [data.types, data.types.slice().reverse()]) {
       for (const format of ['plain', 'markdown', 'html'] as const) {
         for (const [prefix, target] of [
-          ['@ив #пр', task],
-          ['#пр @ив', user],
+          ['@ив &пр', task],
+          ['&пр @ив', user],
         ] as const) {
           const search = referenceSearch(`${prefix} хвост`, format, prefix.length, notes, types);
           assert.deepEqual(search, {
@@ -78,7 +78,7 @@ test('search chooses the nearest trigger regardless of type order or symbol leng
       const longerEarlier = types.map((t) =>
         t.id === TYPE_USER ? { ...t, searchSymbol: '@@' } : t,
       );
-      assert.deepEqual(referenceSearch('@@ив #пр', 'plain', 8, notes, longerEarlier), {
+      assert.deepEqual(referenceSearch('@@ив &пр', 'plain', 8, notes, longerEarlier), {
         start: 5,
         end: 8,
         candidates: [task],
@@ -104,8 +104,10 @@ test('search combines referenceable types sharing a symbol, resolves current tit
   try {
     const service = new LocalNotes(store);
     await service.initialize();
-    const userType = (await service.snapshot()).types.find((t) => t.id === TYPE_USER)!;
-    await service.saveType({ ...userType, searchSymbol: '#' }, TYPE_USER);
+    for (const id of [TYPE_USER, TYPE_TASK]) {
+      const type = (await service.snapshot()).types.find((t) => t.id === id)!;
+      await service.saveType({ ...type, searchSymbol: '#' }, id);
+    }
     const user = (await service.snapshot()).notes.find((n) => n.typeId === TYPE_USER)!;
     await service.saveNote({ ...user, title: 'Проверяющий' }, user.id);
     const data = await service.snapshot();

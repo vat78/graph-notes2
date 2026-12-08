@@ -75,7 +75,7 @@ async function put(
   else await tx.putType(record as NoteType);
 }
 
-// Only the seven original fixture creations may join an existing shared fixture.
+// Default type additions can also be created by a data migration later in the queue.
 // Later edits and custom records always go through the normal revision check.
 function equivalentSeed(op: ChangeOperation, change: ServerChange) {
   const ids = [
@@ -87,7 +87,11 @@ function equivalentSeed(op: ChangeOperation, change: ServerChange) {
     'task-demo',
     'note-demo',
   ];
-  if (op.sequence !== ids.indexOf(op.entityId) + 1 || op.baseRevisionId !== null) return false;
+  const addedType =
+    op.entity === 'noteType' &&
+    ['type-person', 'type-tag', 'type-contact', 'type-firm'].includes(op.entityId);
+  const originalSeed = op.sequence === ids.indexOf(op.entityId) + 1;
+  if ((!addedType && !originalSeed) || op.baseRevisionId !== null) return false;
   const content = (record: Note | NoteType) => {
     const {
       createdAt: _c,

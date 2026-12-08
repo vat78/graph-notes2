@@ -23,6 +23,53 @@ export type TypeInput = Pick<
   'name' | 'color' | 'icon' | 'referenceable' | 'hierarchical' | 'searchSymbol' | 'fields'
 >;
 
+const additionalTypes: (TypeInput & { id: string; sinceVersion: number })[] = [
+  {
+    sinceVersion: 2,
+    id: 'type-person',
+    name: 'person',
+    color: '#e8f4fd',
+    icon: '👤',
+    referenceable: true,
+    hierarchical: false,
+    searchSymbol: '@',
+    fields: [],
+  },
+  {
+    sinceVersion: 2,
+    id: 'type-tag',
+    name: 'tag',
+    color: '#e8f5e9',
+    icon: '🏷',
+    referenceable: true,
+    hierarchical: true,
+    searchSymbol: '#',
+    fields: [],
+  },
+  {
+    sinceVersion: 2,
+    id: 'type-contact',
+    name: 'contact',
+    color: '#f3e5f5',
+    icon: '📇',
+    referenceable: true,
+    hierarchical: false,
+    searchSymbol: '@',
+    fields: [],
+  },
+  {
+    sinceVersion: 3,
+    id: 'type-firm',
+    name: 'firm',
+    color: '#e3f2fd',
+    icon: '🏢',
+    referenceable: true,
+    hierarchical: true,
+    searchSymbol: '^',
+    fields: [],
+  },
+];
+
 const fail = (message: string): never => {
   throw new Error(message);
 };
@@ -125,7 +172,10 @@ export class LocalNotes {
 
   async initialize() {
     await this.store.transaction(async (tx) => {
-      if (await tx.getMeta('initialized')) return;
+      if (await tx.getMeta('initialized')) {
+        await this.upgradeDefaultTypes(tx);
+        return;
+      }
       await tx.putMeta('deviceId', this.uuid());
       const stamp = await this.stamp(tx);
       const definitions: (TypeInput & { id: string })[] = [
@@ -156,7 +206,7 @@ export class LocalNotes {
           icon: '☑',
           referenceable: true,
           hierarchical: true,
-          searchSymbol: '#',
+          searchSymbol: '&',
           fields: [
             { id: 'field-start-date', name: 'Дата начала', valueType: 'date', required: false },
             { id: 'field-due-date', name: 'Срок', valueType: 'date', required: false },
@@ -224,8 +274,31 @@ export class LocalNotes {
         await tx.putNote(note);
         await this.queue(tx, 'note', note);
       }
+      await this.upgradeDefaultTypes(tx);
       await tx.putMeta('initialized', '1');
     });
+  }
+
+  private async upgradeDefaultTypes(tx: LocalTransaction) {
+    const version = Number((await tx.getMeta('defaultTypesVersion')) ?? '1');
+    if (version >= 3) return;
+    const types = await tx.listTypes();
+    for (const { sinceVersion, ...definition } of additionalTypes) {
+      if (sinceVersion <= version) continue;
+      // Keep existing user-defined types with the same name and their records.
+      if (types.some((type) => type.id === definition.id || type.name === definition.name))
+        continue;
+      const type: NoteType = { ...structuredClone(definition), ...(await this.stamp(tx)) };
+      await tx.putType(type);
+      await this.queue(tx, 'noteType', type);
+    }
+    const task = await tx.getType(TYPE_TASK);
+    if (version < 2 && task && !task.deletedAt && task.searchSymbol !== '&') {
+      const updated = { ...task, ...(await this.stamp(tx, task)), searchSymbol: '&' };
+      await tx.putType(updated);
+      await this.queue(tx, 'noteType', updated);
+    }
+    await tx.putMeta('defaultTypesVersion', '3');
   }
 
   snapshot() {

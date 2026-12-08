@@ -39,7 +39,7 @@ test('initializes and queues edits when only getRandomValues is available', asyn
       'task-demo',
     );
     const before = await service.snapshot();
-    assert.equal(before.operations.length, 12);
+    assert.equal(before.operations.length, 16);
     const ids = [
       before.deviceId!,
       type.id,
@@ -61,7 +61,7 @@ test('initializes and queues edits when only getRandomValues is available', asyn
     await reopened.initialize();
     assert.deepEqual(await reopened.snapshot(), before);
     await reopened.saveNote({ typeId: TYPE_NOTE, text: 'After reopening', textFormat: 'plain' });
-    assert.equal((await reopened.snapshot()).operations.length, 13);
+    assert.equal((await reopened.snapshot()).operations.length, 17);
   } finally {
     Object.defineProperty(globalThis, 'crypto', descriptor);
     await store.close();

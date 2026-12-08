@@ -63,13 +63,26 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
     it('seeds once, with stable identity and a queued snapshot for every entity', async () => {
       const data = await service.snapshot();
       assert.equal(data.notes.length, 3);
-      assert.equal(data.types.length, 4);
-      assert.equal(data.operations.length, 7);
+      assert.equal(data.types.length, 8);
+      assert.equal(data.operations.length, 11);
       assert.equal(data.notes.find((n) => n.id === DEMO_USER)?.authorId, DEMO_USER);
       assert.ok(data.deviceId);
+      for (const [name, hierarchical, searchSymbol] of [
+        ['person', false, '@'],
+        ['tag', true, '#'],
+        ['contact', false, '@'],
+        ['firm', true, '^'],
+      ] as const) {
+        const type = data.types.find((t) => t.name === name)!;
+        assert.equal(type.referenceable, true);
+        assert.equal(type.hierarchical, hierarchical);
+        assert.equal(type.searchSymbol, searchSymbol);
+        assert.deepEqual(type.fields, []);
+      }
+      assert.equal(data.types.find((t) => t.id === TYPE_TASK)?.searchSymbol, '&');
       assert.deepEqual(
         data.operations.map((o) => o.sequence),
-        [1, 2, 3, 4, 5, 6, 7],
+        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
       );
       for (const operation of data.operations) {
         assert.equal(operation.baseRevisionId, null);
@@ -79,7 +92,7 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
     });
     it('creates, reads and edits types and notes, preserving nested values and immutable operation payloads', async () => {
       const type = await service.saveType({
-        name: 'person',
+        name: 'custom-person',
         color: '#e8f4fd',
         icon: '👤',
         referenceable: true,
@@ -376,6 +389,80 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
         }
       }
     });
+    for (const version of ['1', '2']) {
+      it(`upgrades default types from version ${version} atomically and only once`, async () => {
+        await store.transaction(async (tx) => {
+          const task = (await tx.getType(TYPE_TASK))!;
+          await tx.putType({
+            ...task,
+            searchSymbol: version === '1' ? '#' : '$',
+            revisionId: 'server-task-revision',
+          });
+          await tx.putMeta('defaultTypesVersion', version);
+        });
+        await store.close();
+        const addedIds =
+          version === '1'
+            ? ['type-person', 'type-tag', 'type-contact', 'type-firm']
+            : ['type-firm'];
+        if (kind === 'SQLite') {
+          const db = new DatabaseSync(join(directory, 'test.sqlite'));
+          for (const id of addedIds) {
+            db.prepare('DELETE FROM noteTypes WHERE id = ?').run(id);
+            db.prepare('DELETE FROM operations WHERE entityId = ?').run(id);
+          }
+          db.close();
+        } else {
+          const db = new IndexedDbStore(name).db;
+          await db.transaction('rw', db.table('noteTypes'), db.table('operations'), async () => {
+            await db.table('noteTypes').bulkDelete(addedIds);
+            await db.table('operations').where('entityId').anyOf(addedIds).delete();
+          });
+          db.close();
+        }
+        store = await open();
+        service = new LocalNotes(store);
+        const before = await service.snapshot();
+        // Duplicate operation IDs force a queue failure: all type writes must roll back.
+        const failing = new LocalNotes(store, () => before.operations[0].operationId);
+        await assert.rejects(failing.initialize());
+        assert.deepEqual(await service.snapshot(), before);
+        assert.equal(await store.transaction((tx) => tx.getMeta('defaultTypesVersion')), version);
+        await service.initialize();
+        const upgraded = await service.snapshot();
+        assert.deepEqual(upgraded.notes, before.notes);
+        assert.deepEqual(upgraded.references, before.references);
+        assert.equal(upgraded.deviceId, before.deviceId);
+        assert.deepEqual(upgraded.operations.slice(0, before.operations.length), before.operations);
+        const added = upgraded.operations.slice(before.operations.length);
+        assert.deepEqual(
+          added.map((op) => op.entityId),
+          version === '1' ? [...addedIds, TYPE_TASK] : addedIds,
+        );
+        assert.equal(added.at(-1)!.baseRevisionId, version === '1' ? 'server-task-revision' : null);
+        assert.equal(await store.transaction((tx) => tx.getMeta('defaultTypesVersion')), '3');
+        const firm = upgraded.types.find((t) => t.id === 'type-firm')!;
+        assert.equal(firm.searchSymbol, '^');
+        assert.equal(firm.referenceable, true);
+        assert.equal(firm.hierarchical, true);
+        assert.equal(Object.hasOwn(firm, 'sinceVersion'), false);
+        const previousTask = before.types.find((t) => t.id === TYPE_TASK)!;
+        const task = upgraded.types.find((t) => t.id === TYPE_TASK)!;
+        assert.equal(task.searchSymbol, version === '1' ? '&' : '$');
+        if (version === '2') assert.deepEqual(task, previousTask);
+        assert.equal(task.createdAt, previousTask.createdAt);
+        assert.equal(task.revisionId, previousTask.revisionId);
+        assert.deepEqual(task.fields, previousTask.fields);
+        // A later user edit must survive subsequent launches.
+        await service.saveType({ ...task, searchSymbol: '$' }, task.id);
+        const edited = await service.snapshot();
+        await store.close();
+        store = await open();
+        service = new LocalNotes(store);
+        await Promise.all([service.initialize(), service.initialize()]);
+        assert.deepEqual(await service.snapshot(), edited);
+      });
+    }
     it('retains records, identity, operation IDs and snapshots after close/reopen and reseed', async () => {
       const before = await service.snapshot();
       await store.close();
