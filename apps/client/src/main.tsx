@@ -3,11 +3,19 @@ import { createRoot } from 'react-dom/client';
 import { Capacitor } from '@capacitor/core';
 import { isHealthResponse } from '@my-notes/shared/health';
 import './style.css';
+import { directories, type AppView } from './directories';
 import { LocalWorkspace } from './LocalWorkspace';
 import { readServerToken, saveServerToken, serverRequest } from './server-connection';
 
-const views = ['tasks', 'projects', 'records'] as const;
-const viewLabels = { tasks: 'Список задач', projects: 'Проекты', records: 'Записи' };
+const views = ['tasks', 'projects', 'people', 'firms', 'tags', 'records'] as const;
+const viewLabels: Record<AppView, string> = {
+  tasks: 'Список задач',
+  projects: 'Проекты',
+  people: directories.people.label,
+  firms: directories.firms.label,
+  tags: directories.tags.label,
+  records: 'Записи',
+};
 
 function App() {
   const [view, setView] = useState<(typeof views)[number]>('tasks');

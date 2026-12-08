@@ -1,20 +1,25 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { TYPE_TASK, type LocalNotes } from '@my-notes/shared/local-notes';
-import type { Note } from '@my-notes/shared/notes';
+import type { Note, NoteType } from '@my-notes/shared/notes';
 
-export function TaskCreateDialog({
+export function CreateRecordDialog({
   parent,
   project = false,
+  recordType,
+  heading,
   service,
   onSaved,
   onCancel,
 }: {
   parent?: Note;
   project?: boolean;
+  recordType?: NoteType;
+  heading?: string;
   service: LocalNotes;
   onSaved: (task: Note) => Promise<void>;
   onCancel: () => void;
 }) {
+  const isTask = !recordType || recordType.id === TYPE_TASK;
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const [title, setTitle] = useState('');
@@ -35,21 +40,23 @@ export function TaskCreateDialog({
     setSaving(true);
     setError('');
     try {
-      const task =
+      const record =
         saved ??
         (await service.saveNote({
-          typeId: TYPE_TASK,
+          typeId: recordType?.id ?? TYPE_TASK,
           title,
           text,
           textFormat: 'plain',
-          parentId: parent?.id ?? null,
-          fieldValues: {
-            'field-closed': false,
-            ...(due ? { 'field-due-date': due } : {}),
-          },
+          ...((recordType?.hierarchical ?? true) ? { parentId: parent?.id ?? null } : {}),
+          fieldValues: isTask
+            ? {
+                'field-closed': false,
+                ...(due ? { 'field-due-date': due } : {}),
+              }
+            : {},
         }));
-      setSaved(task);
-      await onSaved(task);
+      setSaved(record);
+      await onSaved(record);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
@@ -75,14 +82,14 @@ export function TaskCreateDialog({
       >
         <header>
           <h2 id={titleId}>
-            {parent ? 'Новая подзадача' : project ? 'Новый проект' : 'Новая задача'}
+            {heading ?? (parent ? 'Новая подзадача' : project ? 'Новый проект' : 'Новая задача')}
           </h2>
         </header>
         <div className="note-edit-body">
           {parent && <p className="hint">Родитель: {parent.title}</p>}
           <fieldset disabled={saving || !!saved}>
             <label>
-              Название задачи
+              {isTask ? 'Название задачи' : 'Название'}
               <input
                 required
                 autoFocus
@@ -90,10 +97,12 @@ export function TaskCreateDialog({
                 onChange={(event) => setTitle(event.target.value)}
               />
             </label>
-            <label>
-              Срок задачи
-              <input type="date" value={due} onChange={(event) => setDue(event.target.value)} />
-            </label>
+            {isTask && (
+              <label>
+                Срок задачи
+                <input type="date" value={due} onChange={(event) => setDue(event.target.value)} />
+              </label>
+            )}
             <label>
               Описание
               <textarea
@@ -106,7 +115,7 @@ export function TaskCreateDialog({
           </fieldset>
           {error && (
             <p className="task-detail-error" role="alert">
-              {saved ? `Задача сохранена. Не удалось обновить список: ${error}` : error}
+              {saved ? `Запись сохранена. Не удалось обновить список: ${error}` : error}
             </p>
           )}
         </div>

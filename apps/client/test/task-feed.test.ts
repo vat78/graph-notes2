@@ -10,7 +10,7 @@ import {
 import type { NoteInput } from '@my-notes/shared/local-notes';
 import { SyncClient } from '@my-notes/shared/sync';
 import { syncFixture } from './sync-fixture.ts';
-import { taskFeed } from '../src/task-feed.ts';
+import { recordFeed } from '../src/record-feed.ts';
 
 for (const kind of ['IndexedDB', 'SQLite'] as const) {
   it(`${kind}: task feed follows the current subtree, deduplicates references and excludes referenceable/deleted records and code`, async () => {
@@ -73,7 +73,7 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
         textFormat: 'plain',
       });
       let data = await service.snapshot();
-      const feed = taskFeed(parent.id, data.notes, data.types, data.references);
+      const feed = recordFeed(parent.id, data.notes, data.types, data.references);
       assert.deepEqual(
         feed.slice(0, 2).map((n) => n.id),
         [early.id, both.id],
@@ -84,7 +84,7 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
       for (const id of [parent.id, child.id, user.id, code.id, escaped.id])
         assert(!feed.some((n) => n.id === id));
       assert(
-        !taskFeed(
+        !recordFeed(
           parent.id,
           data.notes,
           data.types.map((t) => (t.id === type.id ? { ...t, deletedAt: t.updatedAt } : t)),
@@ -92,7 +92,7 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
         ).some((n) => n.id === coloured.id),
       );
       assert(
-        !taskFeed(
+        !recordFeed(
           parent.id,
           data.notes.map((n) => (n.id === both.id ? { ...n, deletedAt: n.updatedAt } : n)),
           data.types,
@@ -108,15 +108,19 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
       await service.saveNote({ ...child, parentId: other.id }, child.id);
       data = await service.snapshot();
       assert(
-        !taskFeed(parent.id, data.notes, data.types, data.references).some(
+        !recordFeed(parent.id, data.notes, data.types, data.references).some(
           (n) => n.id === early.id,
         ),
       );
       assert(
-        taskFeed(parent.id, data.notes, data.types, data.references).some((n) => n.id === both.id),
+        recordFeed(parent.id, data.notes, data.types, data.references).some(
+          (n) => n.id === both.id,
+        ),
       );
       assert(
-        taskFeed(other.id, data.notes, data.types, data.references).some((n) => n.id === early.id),
+        recordFeed(other.id, data.notes, data.types, data.references).some(
+          (n) => n.id === early.id,
+        ),
       );
       // A corrupt cycle must not prevent opening the feed.
       const cycle = data.notes.map((n) =>
@@ -127,7 +131,7 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
             : n,
       );
       assert(
-        taskFeed(parent.id, cycle, data.types, data.references).some((n) => n.id === early.id),
+        recordFeed(parent.id, cycle, data.types, data.references).some((n) => n.id === early.id),
       );
     } finally {
       await fixture.close();
@@ -146,24 +150,24 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
         fieldValues: { 'field-closed': false, 'field-start-date': '2026-12-01' },
       });
       const before = await service.snapshot();
-      const added = await service.createTaskNote(task.id, 'Новая заметка\nВторая строка  ');
+      const added = await service.createLinkedNote(task.id, 'Новая заметка\nВторая строка  ');
       assert.equal(added.text, `Новая заметка\nВторая строка\n[[${task.id}]]`);
       const manual = `Уже есть [[${task.id}]] в середине текста`;
-      assert.equal((await service.createTaskNote(task.id, manual)).text, manual);
+      assert.equal((await service.createLinkedNote(task.id, manual)).text, manual);
       const escaped = `Это текст \\[[${task.id}]]`;
       assert.equal(
-        (await service.createTaskNote(task.id, escaped)).text,
+        (await service.createLinkedNote(task.id, escaped)).text,
         `${escaped}\n[[${task.id}]]`,
       );
       const saved = await service.snapshot();
       assert.equal(saved.operations.length, before.operations.length + 3);
       assert(saved.references.some((r) => r.sourceId === added.id && r.targetId === task.id));
       const failing = new LocalNotes(service.store, () => before.operations[0].operationId);
-      await assert.rejects(failing.createTaskNote(task.id, 'Не сохранять'));
+      await assert.rejects(failing.createLinkedNote(task.id, 'Не сохранять'));
       assert.deepEqual(await service.snapshot(), saved);
-      await assert.rejects(service.createTaskNote(task.id, '  \n  '), /Введите текст/);
-      await assert.rejects(service.createTaskNote('missing', 'Текст'), /недоступна/);
-      await assert.rejects(service.createTaskNote('note-demo', 'Текст'), /недоступна/);
+      await assert.rejects(service.createLinkedNote(task.id, '  \n  '), /Введите текст/);
+      await assert.rejects(service.createLinkedNote('missing', 'Текст'), /недоступна/);
+      await assert.rejects(service.createLinkedNote('note-demo', 'Текст'), /недоступна/);
       const edit: NoteInput = {
         ...task,
         title: 'Edited',
@@ -180,7 +184,7 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
       assert.deepEqual(await service.snapshot(), afterEdit);
       const restored = await service.snapshot();
       assert(
-        taskFeed(task.id, restored.notes, restored.types, restored.references).some(
+        recordFeed(task.id, restored.notes, restored.types, restored.references).some(
           (n) => n.id === added.id,
         ),
       );
@@ -193,7 +197,7 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
       const received = await peer.snapshot();
       assert.equal(received.notes.find((n) => n.id === added.id)?.text, added.text);
       assert(
-        taskFeed(task.id, received.notes, received.types, received.references).some(
+        recordFeed(task.id, received.notes, received.types, received.references).some(
           (n) => n.id === added.id,
         ),
       );

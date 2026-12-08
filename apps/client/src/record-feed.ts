@@ -1,21 +1,24 @@
-import { TYPE_TASK } from '@my-notes/shared/local-notes';
 import type { Note, NoteReference, NoteType } from '@my-notes/shared/notes';
 
-export function taskFeed(
-  taskId: string,
+export function recordFeed(
+  recordId: string,
   notes: Note[],
   types: NoteType[],
   references: NoteReference[],
 ): Note[] {
+  const target = notes.find((note) => note.id === recordId && !note.deletedAt);
+  const type = types.find((type) => type.id === target?.typeId && !type.deletedAt);
+  if (!target || !type?.referenceable) return [];
   const children = new Map<string, string[]>();
   for (const note of notes) {
-    if (note.deletedAt || note.typeId !== TYPE_TASK || !note.parentId) continue;
+    if (note.deletedAt || note.typeId !== target.typeId || !type.hierarchical || !note.parentId)
+      continue;
     const siblings = children.get(note.parentId) ?? [];
     siblings.push(note.id);
     children.set(note.parentId, siblings);
   }
   const tree = new Set<string>();
-  const remaining = [taskId];
+  const remaining = [recordId];
   while (remaining.length) {
     const id = remaining.pop()!;
     if (tree.has(id)) continue;

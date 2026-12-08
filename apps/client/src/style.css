@@ -17,10 +17,13 @@ main {
 .app-tabs {
   display: flex;
   gap: 24px;
+  overflow-x: auto;
   margin: 16px 0 0;
   border-bottom: 1px solid #e5ebe8;
 }
 .app-tabs button {
+  flex-shrink: 0;
+  white-space: nowrap;
   width: auto;
   background: transparent;
   color: #6c7c76;
@@ -820,4 +823,37 @@ summary {
 fieldset:disabled .reference-editor-input {
   pointer-events: none;
   opacity: 0.65;
+}
+
+.directory-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 14px 0;
+  background: white;
+  border-bottom: 1px solid #e5ebe8;
+}
+.directory-filters label {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.directory-filters input {
+  margin: 0;
+}
+.directory-add {
+  background: #205b48;
+  color: white;
+}
+.directory-empty {
+  display: block;
+}
+.directory-record {
+  grid-template-columns: 36px minmax(0, 1fr);
+}
+.directory-record.project-task {
+  grid-template-columns: minmax(0, 1fr);
 }

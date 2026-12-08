@@ -2,9 +2,9 @@ import { useEffect, useReducer, useRef, useState } from 'react';
 import { TYPE_TASK, type LocalNotes } from '@my-notes/shared/local-notes';
 import type { Note, NoteReference, NoteType } from '@my-notes/shared/notes';
 import { TaskList } from './TaskList';
-import { TaskDetail } from './TaskDetail';
-import { TaskCreateDialog } from './TaskCreateDialog';
-import { taskFeed } from './task-feed';
+import { RecordDetail } from './RecordDetail';
+import { CreateRecordDialog } from './CreateRecordDialog';
+import { recordFeed } from './record-feed';
 import { emptyTaskComposer, taskComposers } from './task-composer';
 
 export function TaskWorkspace({
@@ -15,6 +15,7 @@ export function TaskWorkspace({
   onChange,
   onShowRecord,
   tree = false,
+  initialSelectedId,
 }: {
   notes: Note[];
   types: NoteType[];
@@ -23,8 +24,9 @@ export function TaskWorkspace({
   onChange: () => Promise<void>;
   onShowRecord: (note: Note) => void;
   tree?: boolean;
+  initialSelectedId?: string;
 }) {
-  const [selectedId, setSelectedId] = useState<string>();
+  const [selectedId, setSelectedId] = useState<string | undefined>(initialSelectedId);
   const [creating, setCreating] = useState<{ parent?: Note }>();
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [composers, dispatch] = useReducer(taskComposers, {});
@@ -39,7 +41,7 @@ export function TaskWorkspace({
     dispatch({ type: 'sending', taskId });
     let error = '';
     try {
-      await service.createTaskNote(taskId, text);
+      await service.createLinkedNote(taskId, text);
       dispatch({ type: 'saved', taskId, text });
       await onChange();
       return true;
@@ -68,7 +70,7 @@ export function TaskWorkspace({
   return (
     <div className="task-layout" data-open={!!task}>
       {creating && (
-        <TaskCreateDialog
+        <CreateRecordDialog
           parent={creating.parent}
           project={tree}
           service={service}
@@ -107,10 +109,10 @@ export function TaskWorkspace({
       </div>
       <div className="task-detail-pane">
         {task ? (
-          <TaskDetail
+          <RecordDetail
             key={task.id}
-            task={task}
-            feed={taskFeed(task.id, notes, types, references)}
+            record={task}
+            feed={recordFeed(task.id, notes, types, references)}
             notes={notes}
             types={types}
             service={service}

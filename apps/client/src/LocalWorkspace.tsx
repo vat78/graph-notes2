@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   TYPE_NOTE,
+  TYPE_TASK,
   TYPE_TECHNICAL,
   LocalNotes,
   type NoteInput,
@@ -14,6 +15,8 @@ import { compareNotesNewestFirst } from './note-order';
 import { ReferenceEditor } from './ReferenceEditor';
 import { ReferenceText } from './ReferenceText';
 import { TaskWorkspace } from './TaskWorkspace';
+import { DirectoryWorkspace } from './DirectoryWorkspace';
+import { directories, type AppView } from './directories';
 
 let opening: Promise<LocalNotes> | undefined;
 type Snapshot = Awaited<ReturnType<LocalNotes['snapshot']>>;
@@ -34,12 +37,12 @@ export function LocalWorkspace({
   onAddressChange,
   onViewChange,
 }: {
-  view: 'tasks' | 'projects' | 'records';
+  view: AppView;
   address: string;
   apiToken: string;
   onApiTokenChange: (value: string) => void;
   onAddressChange: (value: string) => void;
-  onViewChange: (view: 'tasks' | 'projects' | 'records') => void;
+  onViewChange: (view: AppView) => void;
 }) {
   const [service, setService] = useState<LocalNotes>();
   const [data, setData] = useState<Snapshot>();
@@ -58,11 +61,13 @@ export function LocalWorkspace({
   const [typeDraft, setTypeDraft] = useState<TypeInput>(newType);
   const [recordTarget, setRecordTarget] = useState<string>();
   useEffect(() => {
-    if (view !== 'records' || !recordTarget) return;
+    if (!recordTarget) return;
     const frame = requestAnimationFrame(() => {
-      const card = document.getElementById(`note-${recordTarget}`);
-      card?.scrollIntoView({ block: 'center' });
-      card?.focus({ preventScroll: true });
+      if (view === 'records') {
+        const card = document.getElementById(`note-${recordTarget}`);
+        card?.scrollIntoView({ block: 'center' });
+        card?.focus({ preventScroll: true });
+      }
       setRecordTarget(undefined);
     });
     return () => cancelAnimationFrame(frame);
@@ -125,6 +130,13 @@ export function LocalWorkspace({
     else values[id] = value;
     setDraft({ ...draft, fieldValues: values });
   };
+  function showRecord(note: Note) {
+    setRecordTarget(note.id);
+    const directory = (Object.keys(directories) as (keyof typeof directories)[]).find((key) =>
+      directories[key].typeIds.some((id) => id === note.typeId),
+    );
+    onViewChange(note.typeId === TYPE_TASK ? 'tasks' : (directory ?? 'records'));
+  }
   const type = data?.types.find((t) => t.id === draft.typeId);
   return (
     <section role="tabpanel" id={`panel-${view}`} aria-labelledby={`tab-${view}`}>
@@ -140,19 +152,29 @@ export function LocalWorkspace({
             ? 'Перезапустите приложение, чтобы повторить открытие хранилища.'
             : 'Открытие хранилища…'}
         </p>
+      ) : view === 'people' || view === 'firms' || view === 'tags' ? (
+        <DirectoryWorkspace
+          key={view}
+          view={view}
+          notes={data.notes}
+          types={data.types}
+          references={data.references}
+          service={service}
+          initialSelectedId={recordTarget}
+          onChange={async () => setData(await service.snapshot())}
+          onShowRecord={showRecord}
+        />
       ) : view !== 'records' ? (
         <TaskWorkspace
           key={view}
           tree={view === 'projects'}
+          initialSelectedId={recordTarget}
           notes={data.notes}
           types={data.types}
           references={data.references}
           service={service}
           onChange={async () => setData(await service.snapshot())}
-          onShowRecord={(note) => {
-            setRecordTarget(note.id);
-            onViewChange('records');
-          }}
+          onShowRecord={showRecord}
         />
       ) : (
         <>

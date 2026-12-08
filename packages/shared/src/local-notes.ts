@@ -473,10 +473,12 @@ export class LocalNotes {
     });
   }
 
-  async createTaskNote(taskId: string, text: string): Promise<Note> {
+  async createLinkedNote(targetId: string, text: string): Promise<Note> {
     return this.store.transaction(async (tx) => {
-      const task = await tx.getNote(taskId);
-      if (!task || task.deletedAt || task.typeId !== TYPE_TASK) fail('Задача недоступна.');
+      const target = await tx.getNote(targetId);
+      const targetType = target ? await tx.getType(target.typeId) : undefined;
+      if (!target || target.deletedAt || !targetType?.referenceable || targetType.deletedAt)
+        fail('Запись недоступна.');
       if (!text.trim()) fail('Введите текст заметки.');
       const type = await tx.getType(TYPE_NOTE);
       if (!type || type.deletedAt || type.referenceable) fail('Тип заметки недоступен.');
@@ -491,10 +493,10 @@ export class LocalNotes {
         authorId: DEMO_USER,
         timestamp: stamp.createdAt,
         text: parseReferences(text, 'plain').some(
-          (part) => part.kind === 'reference' && part.targetId === taskId,
+          (part) => part.kind === 'reference' && part.targetId === targetId,
         )
           ? text
-          : `${text.trimEnd()}\n[[${taskId}]]`,
+          : `${text.trimEnd()}\n[[${targetId}]]`,
         textFormat: 'plain',
         fieldValues: {},
       };

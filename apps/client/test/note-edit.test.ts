@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { LocalNotes, TYPE_TASK, TYPE_TECHNICAL } from '@my-notes/shared/local-notes';
 import { SyncClient } from '@my-notes/shared/sync';
 import { syncFixture } from './sync-fixture.ts';
-import { taskFeed } from '../src/task-feed.ts';
+import { recordFeed } from '../src/record-feed.ts';
 
 for (const kind of ['IndexedDB', 'SQLite'] as const) {
   it(`${kind}: editing a feed note preserves identity/metadata, replaces references and queues one update; technical notes remain immutable`, async () => {
@@ -57,12 +57,12 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
         [{ sourceId: original.id, targetId: task.id }],
       );
       assert(
-        !taskFeed('task-demo', after.notes, after.types, after.references).some(
+        !recordFeed('task-demo', after.notes, after.types, after.references).some(
           (note) => note.id === original.id,
         ),
       );
       assert(
-        taskFeed(task.id, after.notes, after.types, after.references).some(
+        recordFeed(task.id, after.notes, after.types, after.references).some(
           (note) => note.id === original.id,
         ),
       );
