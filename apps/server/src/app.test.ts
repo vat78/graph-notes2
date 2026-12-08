@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createApp } from './app.js';
+import { createApp } from './server.js';
 const apiToken = 'test-access-key-'.repeat(3);
 const authorization = `Bearer ${apiToken}`;
 

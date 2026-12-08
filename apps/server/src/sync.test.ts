@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { createApp } from './app.js';
+import { createApp } from './server.js';
 const apiToken = 'test-access-key-'.repeat(3);
 const authorization = `Bearer ${apiToken}`;
 import type { ChangeOperation, Note, NoteType } from '@my-notes/shared/notes';

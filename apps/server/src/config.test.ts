@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { loadConfig } from './config.js';
-import { createApp } from './app.js';
+import { createApp } from './server.js';
 
 const settings = {
   host: '127.0.0.1',
