@@ -154,14 +154,15 @@ export function referenceSearch(
     const query = prefix.slice(start + symbol.length);
     if (!/^\p{L}{2}/u.test(query) || /[\r\n[\]<>]/.test(query)) continue;
     if (literalRanges(text, format).some(([a, b]) => start >= a && start < b)) continue;
-    const allowed = new Set(
-      types
-        .filter((t) => !t.deletedAt && t.referenceable && t.searchSymbol === symbol)
-        .map((t) => t.id),
+    const matchingTypes = types.filter(
+      (t) => !t.deletedAt && t.referenceable && t.searchSymbol === symbol,
     );
+    const allowed = new Set(matchingTypes.map((t) => t.id));
     return {
       start,
       end: cursor,
+      query,
+      types: matchingTypes,
       candidates: notes
         .filter(
           (n) =>
@@ -170,7 +171,7 @@ export function referenceSearch(
             n.title?.toLocaleLowerCase().includes(query.toLocaleLowerCase()),
         )
         .sort((a, b) => a.title!.localeCompare(b.title!))
-        .slice(0, 6),
+        .slice(0, 5),
     };
   }
   return undefined;

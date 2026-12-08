@@ -274,6 +274,8 @@ export function RecordDetail({
                 format={editBase.textFormat}
                 notes={notes}
                 types={types}
+                service={service}
+                onRefresh={onChange}
                 onChange={setDescription}
                 compact
                 label={descriptionLabel}
@@ -390,6 +392,8 @@ export function RecordDetail({
             format="plain"
             notes={notes}
             types={types}
+            service={service}
+            onRefresh={onChange}
             onChange={onTextChange}
             onSubmit={() => void send()}
           />

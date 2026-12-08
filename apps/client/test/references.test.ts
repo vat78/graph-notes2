@@ -71,6 +71,8 @@ test('search chooses the nearest trigger regardless of type order or symbol leng
           assert.deepEqual(search, {
             start: 4,
             end: prefix.length,
+            query: prefix.slice(5),
+            types: types.filter((t) => t.searchSymbol === prefix[4]),
             candidates: [target],
           });
         }
@@ -81,6 +83,8 @@ test('search chooses the nearest trigger regardless of type order or symbol leng
       assert.deepEqual(referenceSearch('@@ив &пр', 'plain', 8, notes, longerEarlier), {
         start: 5,
         end: 8,
+        query: 'пр',
+        types: longerEarlier.filter((t) => t.id === TYPE_TASK),
         candidates: [task],
       });
       const overlapping = types.map((t) => ({
@@ -90,6 +94,8 @@ test('search chooses the nearest trigger regardless of type order or symbol leng
       assert.deepEqual(referenceSearch('#провер', 'plain', 7, notes, overlapping), {
         start: 0,
         end: 7,
+        query: 'ровер',
+        types: overlapping.filter((t) => t.id === TYPE_TASK),
         candidates: [task],
       });
     }
@@ -140,10 +146,28 @@ test('search combines referenceable types sharing a symbol, resolves current tit
       id: `candidate-${i}`,
       title: `Проверяющий ${i}`,
     }));
-    assert.equal(referenceSearch('#пр', 'plain', 3, targets, data.types)?.candidates.length, 6);
+    assert.equal(referenceSearch('#пр', 'plain', 3, targets, data.types)?.candidates.length, 5);
     assert.equal(
       referenceSearch('#пр', 'plain', 3, targets.slice().reverse(), data.types)?.candidates[0].id,
       'candidate-0',
+    );
+    const unavailableTypes = data.types.map((type, index) => ({
+      ...type,
+      id: `unavailable-${index}`,
+      ...(index % 2 ? { deletedAt: type.updatedAt } : { referenceable: false }),
+    }));
+    const empty = referenceSearch(
+      '#Новое имя хвост',
+      'plain',
+      10,
+      [],
+      [...data.types, ...unavailableTypes],
+    )!;
+    assert.equal(empty.query, 'Новое имя');
+    assert.deepEqual(empty.candidates, []);
+    assert.deepEqual(
+      empty.types,
+      data.types.filter((type) => type.referenceable && type.searchSymbol === '#'),
     );
     assert.equal(referenceTarget('note-demo', data.notes, data.types), undefined);
     assert.equal(referenceTarget('missing', data.notes, data.types), undefined);

@@ -373,6 +373,8 @@ export function LocalWorkspace({
                 format={draft.textFormat}
                 notes={data.notes}
                 types={data.types}
+                service={service!}
+                onRefresh={async () => setData(await service!.snapshot())}
                 onChange={(text) => setDraft({ ...draft, text })}
               />
               {editing && (

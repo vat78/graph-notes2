@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { referenceSearch } from '@my-notes/shared/references';
-import { TYPE_TASK } from '@my-notes/shared/local-notes';
+import { TYPE_TASK, type LocalNotes } from '@my-notes/shared/local-notes';
 import type { Note, NoteType } from '@my-notes/shared/notes';
 import { ReferenceText } from './ReferenceText';
 import { LexicalComposer } from '@lexical/react/LexicalComposer';
@@ -28,12 +28,15 @@ import {
   sourceSelection,
 } from './editor-source';
 import { editorCaret } from './editor-caret';
+import { CreateRecordDialog } from './CreateRecordDialog';
 
 type EditorProps = {
   text: string;
   format: Note['textFormat'];
   notes: Note[];
   types: NoteType[];
+  service: LocalNotes;
+  onRefresh: () => Promise<void>;
   onChange: (text: string) => void;
   disabled?: boolean;
   compact?: boolean;
@@ -67,6 +70,8 @@ function EditorInput({
   format,
   notes,
   types,
+  service,
+  onRefresh,
   onChange,
   disabled = false,
   compact = false,
@@ -85,6 +90,12 @@ function EditorInput({
   const [dismissed, setDismissed] = useState(false);
   const [composing, setComposing] = useState(false);
   const [selection, setSelection] = useState({ query: '', index: 0 });
+  const [creating, setCreating] = useState<{
+    type: NoteType;
+    title: string;
+    start: number;
+    end: number;
+  }>();
   const search =
     !disabled && focused && !dismissed && !composing && cursor !== undefined
       ? referenceSearch(
@@ -129,11 +140,25 @@ function EditorInput({
   }, [editor, format]);
 
   const queryKey = search ? `${search.start}:${text.slice(search.start, search.end)}` : '';
+  const options = search
+    ? [
+        ...search.candidates.map((note) => ({
+          key: note.id,
+          title: note.title!,
+          type: types.find((type) => type.id === note.typeId)!,
+          targetId: note.id,
+        })),
+        ...search.types.map((type) => ({
+          key: `create-${type.id}`,
+          title: `Создать ${type.name}`,
+          type,
+          targetId: undefined,
+        })),
+      ]
+    : [];
+  const count = options.length;
   const active =
-    selection.query === queryKey
-      ? Math.min(selection.index, Math.max(0, (search?.candidates.length ?? 0) - 1))
-      : 0;
-  const count = search?.candidates.length ?? 0;
+    selection.query === queryKey ? Math.min(selection.index, Math.max(0, count - 1)) : 0;
   const open = !!search;
 
   useLayoutEffect(() => {
@@ -182,25 +207,55 @@ function EditorInput({
     };
   }, [open, cursor, text, count, portalContainer]);
 
-  function insert(targetId: string) {
-    if (!search) return;
+  useEffect(() => {
+    const menu = popup.current;
+    const option = menu?.querySelector<HTMLElement>('[data-active="true"]');
+    if (!menu || !option) return;
+    const menuRect = menu.getBoundingClientRect();
+    const optionRect = option.getBoundingClientRect();
+    if (optionRect.top < menuRect.top) menu.scrollTop -= menuRect.top - optionRect.top;
+    else if (optionRect.bottom > menuRect.bottom)
+      menu.scrollTop += optionRect.bottom - menuRect.bottom;
+  }, [active, queryKey]);
+
+  function insert(targetId: string, range: { start: number; end: number } | undefined = search) {
+    if (!range) return;
     editor.update(
       () => {
-        selectSource(search.start, search.end);
-        const range = $getSelection();
-        if (!$isRangeSelection(range)) return;
-        range.insertNodes([new ReferenceNode(targetId)]);
-        selectSource(search.start + `[[${targetId}]]`.length);
+        selectSource(range.start, range.end);
+        const selection = $getSelection();
+        if (!$isRangeSelection(selection)) return;
+        selection.insertNodes([new ReferenceNode(targetId)]);
+        selectSource(range.start + `[[${targetId}]]`.length);
       },
       { discrete: true, tag: HISTORY_PUSH_TAG },
     );
-    setDismissed(true);
     input.current?.focus({ preventScroll: true });
+    setDismissed(true);
   }
 
-  const commands = useRef({ search, active, queryKey, composing, insert, onSubmit });
+  function choose(index: number) {
+    const option = options[index];
+    if (!search || !option) return;
+    if (option.targetId) insert(option.targetId);
+    else {
+      setDismissed(true);
+      setCreating({ type: option.type, title: search.query, start: search.start, end: search.end });
+    }
+  }
+
+  function finishCreating() {
+    setCreating(undefined);
+    requestAnimationFrame(() => {
+      input.current?.focus({ preventScroll: true });
+      setFocused(document.activeElement === input.current);
+      setDismissed(true);
+    });
+  }
+
+  const commands = useRef({ search, count, active, queryKey, composing, choose, onSubmit });
   useLayoutEffect(() => {
-    commands.current = { search, active, queryKey, composing, insert, onSubmit };
+    commands.current = { search, count, active, queryKey, composing, choose, onSubmit };
   });
   useEffect(() => {
     return editor.registerCommand(
@@ -219,7 +274,7 @@ function EditorInput({
           setDismissed(true);
           return true;
         }
-        const length = current.search.candidates.length;
+        const length = current.count;
         if (!length || !['ArrowDown', 'ArrowUp', 'Enter', 'Tab'].includes(event.key)) return false;
         event.preventDefault();
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -227,7 +282,7 @@ function EditorInput({
             query: current.queryKey,
             index: (current.active + (event.key === 'ArrowDown' ? 1 : length - 1)) % length,
           });
-        } else current.insert(current.search.candidates[current.active].id);
+        } else current.choose(current.active);
         return true;
       },
       COMMAND_PRIORITY_HIGH,
@@ -282,23 +337,23 @@ function EditorInput({
           <div ref={popup} className="reference-search">
             {count ? (
               <ul id={`${id}-list`} aria-label="Варианты ссылок">
-                {search.candidates.map((note, index) => (
-                  <li key={note.id}>
+                {options.map((option, index) => (
+                  <li key={option.key}>
                     <button
                       type="button"
                       id={`${id}-option-${index}`}
                       tabIndex={-1}
                       data-active={active === index}
-                      data-target-id={note.id}
-                      title={note.title}
+                      data-target-id={option.targetId}
+                      title={option.title}
                       onPointerDown={(event) => event.preventDefault()}
                       onPointerMove={() => setSelection({ query: queryKey, index })}
-                      onClick={() => insert(note.id)}
+                      onClick={() => choose(index)}
                     >
                       <span className="reference-option-icon" aria-hidden="true">
-                        {types.find((type) => type.id === note.typeId)?.icon}
+                        {option.type.icon}
                       </span>
-                      <span className="reference-option-title">{note.title}</span>
+                      <span className="reference-option-title">{option.title}</span>
                     </button>
                   </li>
                 ))}
@@ -308,6 +363,22 @@ function EditorInput({
             )}
           </div>,
           portalContainer ?? document.body,
+        )}
+      {creating &&
+        createPortal(
+          <CreateRecordDialog
+            recordType={creating.type}
+            heading={`Создать ${creating.type.name}`}
+            initialTitle={creating.title}
+            service={service}
+            onCancel={finishCreating}
+            onSaved={async (record) => {
+              await onRefresh();
+              insert(record.id, creating);
+              finishCreating();
+            }}
+          />,
+          document.body,
         )}
       {!compact && (
         <div className="reference-preview" aria-label="Предпросмотр текста">

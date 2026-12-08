@@ -86,6 +86,8 @@ export function NoteEditDialog({
             format={note.textFormat}
             notes={notes}
             types={types}
+            service={service}
+            onRefresh={onRefresh}
             onChange={setText}
             compact
             label="Текст заметки"
