@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from 'react';
 import {
   TYPE_NOTE,
   TYPE_TASK,
@@ -49,6 +49,8 @@ export function LocalWorkspace({
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const syncRunning = useRef(false);
   const [editBase, setEditBase] = useState<Note>();
   const editing = editBase?.id;
   const [editorVersion, setEditorVersion] = useState(0);
@@ -90,6 +92,45 @@ export function LocalWorkspace({
       active = false;
     };
   }, []);
+  async function synchronize() {
+    if (!service || busy || syncRunning.current) return;
+    syncRunning.current = true;
+    setSyncing(true);
+    setError('');
+    setStatus('');
+    let succeeded = false;
+    try {
+      const transport = await httpTransport(service.store, address, apiToken);
+      await new SyncClient(service.store, transport).run();
+      succeeded = true;
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      try {
+        setData(await service.snapshot());
+        if (succeeded) setStatus('Обмен завершён.');
+      } catch (reason) {
+        setError(reason instanceof Error ? reason.message : String(reason));
+      } finally {
+        syncRunning.current = false;
+        setSyncing(false);
+      }
+    }
+  }
+  const automaticSync = useEffectEvent(() => {
+    if (document.visibilityState === 'visible' && navigator.onLine) void synchronize();
+  });
+  useEffect(() => {
+    if (!service || !address.trim() || !apiToken.trim()) return;
+    const timer = window.setInterval(automaticSync, 60_000);
+    window.addEventListener('online', automaticSync);
+    document.addEventListener('visibilitychange', automaticSync);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('online', automaticSync);
+      document.removeEventListener('visibilitychange', automaticSync);
+    };
+  }, [service, address, apiToken]);
   async function save(work: () => Promise<unknown>, done: () => void) {
     setBusy(true);
     setError('');
@@ -189,7 +230,7 @@ export function LocalWorkspace({
               aria-label="Адрес сервера"
               type="url"
               value={address}
-              disabled={busy}
+              disabled={busy || syncing}
               onChange={(event) => onAddressChange(event.target.value)}
               spellCheck={false}
               autoCapitalize="none"
@@ -201,45 +242,18 @@ export function LocalWorkspace({
               aria-label="Ключ доступа"
               type="password"
               value={apiToken}
-              disabled={busy}
+              disabled={busy || syncing}
               onChange={(event) => onApiTokenChange(event.target.value.trim())}
               spellCheck={false}
               autoCapitalize="none"
               autoComplete="off"
             />
           </label>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              setBusy(true);
-              setError('');
-              setStatus('');
-              void (async () => {
-                let succeeded = false;
-                try {
-                  const transport = await httpTransport(service.store, address, apiToken);
-                  await new SyncClient(service.store, transport).run();
-                  succeeded = true;
-                } catch (reason) {
-                  setError(reason instanceof Error ? reason.message : String(reason));
-                } finally {
-                  try {
-                    setData(await service.snapshot());
-                    if (succeeded) setStatus('Обмен завершён.');
-                  } catch (reason) {
-                    setError(reason instanceof Error ? reason.message : String(reason));
-                  } finally {
-                    setBusy(false);
-                  }
-                }
-              })();
-            }}
-          >
-            {busy ? 'Обработка…' : 'Синхронизировать'}
+          <button type="button" disabled={busy || syncing} onClick={() => void synchronize()}>
+            {busy || syncing ? 'Обработка…' : 'Синхронизировать'}
           </button>
           <p className="hint">
-            Последний обмен:{' '}
+            Автоматически раз в минуту, пока приложение активно и есть сеть. Последний обмен:{' '}
             {data.lastSync ? new Date(data.lastSync).toLocaleString() : 'ещё не выполнялся'} ·
             Позиция: {data.cursor}
           </p>
