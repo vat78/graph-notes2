@@ -1,9 +1,11 @@
+import { useCurrentTime } from './use-current-time';
 import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from 'react';
 import {
   TYPE_NOTE,
   TYPE_TASK,
   TYPE_TECHNICAL,
   LocalNotes,
+  defaultNoteStart,
   type NoteInput,
   type TypeInput,
 } from '@my-notes/shared/local-notes';
@@ -14,6 +16,9 @@ import { openLocalNotes } from './storage/open';
 import { compareNotesNewestFirst } from './note-order';
 import { ReferenceEditor } from './ReferenceEditor';
 import { ReferenceText } from './ReferenceText';
+import { CalendarWorkspace } from './CalendarWorkspace';
+import { NoteTimeFields } from './NoteTimeFields';
+import { noteTimeLabel } from './note-time';
 import { TaskWorkspace } from './TaskWorkspace';
 import { DirectoryWorkspace } from './DirectoryWorkspace';
 import { directories, type AppView } from './directories';
@@ -44,6 +49,7 @@ export function LocalWorkspace({
   onAddressChange: (value: string) => void;
   onViewChange: (view: AppView) => void;
 }) {
+  const now = useCurrentTime();
   const [service, setService] = useState<LocalNotes>();
   const [data, setData] = useState<Snapshot>();
   const [error, setError] = useState('');
@@ -158,6 +164,7 @@ export function LocalWorkspace({
       typeId: note.typeId,
       title: note.title,
       timestamp: note.timestamp,
+      startedAt: note.startedAt,
       text: note.text,
       textFormat: note.textFormat,
       parentId: note.parentId,
@@ -193,6 +200,13 @@ export function LocalWorkspace({
             ? 'Перезапустите приложение, чтобы повторить открытие хранилища.'
             : 'Открытие хранилища…'}
         </p>
+      ) : view === 'calendar' ? (
+        <CalendarWorkspace
+          notes={data.notes}
+          types={data.types}
+          service={service}
+          onChange={async () => setData(await service.snapshot())}
+        />
       ) : view === 'people' || view === 'firms' || view === 'tags' ? (
         <DirectoryWorkspace
           key={view}
@@ -391,7 +405,20 @@ export function LocalWorkspace({
                 onRefresh={async () => setData(await service!.snapshot())}
                 onChange={(text) => setDraft({ ...draft, text })}
               />
-              {editing && (
+              {draft.typeId === TYPE_NOTE && (
+                <NoteTimeFields
+                  value={{
+                    timestamp: draft.timestamp ?? now,
+                    startedAt:
+                      draft.startedAt ??
+                      (editing
+                        ? draft.timestamp!
+                        : defaultNoteStart(data.notes, draft.timestamp ?? now)),
+                  }}
+                  onChange={(period) => setDraft({ ...draft, ...period })}
+                />
+              )}
+              {editing && draft.typeId !== TYPE_NOTE && (
                 <label>
                   Время записи (ISO 8601)
                   <input
@@ -476,7 +503,10 @@ export function LocalWorkspace({
                   style={{ borderLeftColor: noteType?.color }}
                 >
                   <p className="hint">
-                    {noteType?.icon} {noteType?.name} · {new Date(note.timestamp).toLocaleString()}{' '}
+                    {noteType?.icon} {noteType?.name} ·{' '}
+                    {note.typeId === TYPE_NOTE
+                      ? noteTimeLabel(note)
+                      : new Date(note.timestamp).toLocaleString()}{' '}
                     ·{' '}
                     {data.operations.some((op) => op.entity === 'note' && op.entityId === note.id)
                       ? 'Не синхронизировано'

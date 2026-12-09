@@ -7,9 +7,10 @@ import { directories, type AppView } from './directories';
 import { LocalWorkspace } from './LocalWorkspace';
 import { readServerToken, saveServerToken, serverRequest } from './server-connection';
 
-const views = ['tasks', 'projects', 'people', 'firms', 'tags', 'records'] as const;
+const views = ['tasks', 'calendar', 'projects', 'people', 'firms', 'tags', 'records'] as const;
 const viewLabels: Record<AppView, string> = {
   tasks: 'Список задач',
+  calendar: 'Календарь',
   projects: 'Проекты',
   people: directories.people.label,
   firms: directories.firms.label,

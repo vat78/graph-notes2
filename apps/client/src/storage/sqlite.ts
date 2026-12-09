@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS operations (operationId TEXT PRIMARY KEY, sequence IN
 CREATE TABLE IF NOT EXISTS meta (id TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS noteReferences (sourceId TEXT NOT NULL, targetId TEXT NOT NULL, PRIMARY KEY(sourceId, targetId));
 CREATE INDEX IF NOT EXISTS references_target ON noteReferences(targetId);
-PRAGMA user_version = 2;`;
+PRAGMA user_version = 3;`;
 
 async function replaceReferences(driver: SqlDriver, note: Note) {
   await driver.run('DELETE FROM noteReferences WHERE sourceId = ?', [note.id]);
@@ -52,6 +52,7 @@ const noteColumns = [
   ...versionColumns,
   'typeId',
   'timestamp',
+  'startedAt',
   'authorId',
   'text',
   'textFormat',
@@ -74,6 +75,7 @@ function decodeNote(row: Record<string, unknown>): Note {
     ...row,
     fieldValues: JSON.parse(row.fieldValues as string),
   };
+  if (result.startedAt === null) delete result.startedAt;
   if (result.title === null) delete result.title;
   // parentId is only present for hierarchical types; query joins their flag.
   if (!result.hierarchical) delete result.parentId;
@@ -96,11 +98,14 @@ export class SqliteStore implements LocalStore {
   static async open(driver: SqlDriver) {
     try {
       const [version] = await driver.query('PRAGMA user_version');
-      if (Number(version?.user_version ?? 0) > 2)
+      if (Number(version?.user_version ?? 0) > 3)
         throw new Error('Версия SQLite-хранилища новее приложения.');
       await driver.begin();
       try {
         await driver.execute(schema);
+        const columns = await driver.query('PRAGMA table_info(notes)');
+        if (!columns.some((column) => column.name === 'startedAt'))
+          await driver.execute('ALTER TABLE notes ADD COLUMN startedAt TEXT');
         if (Number(version?.user_version ?? 0) < 2) {
           const rows = await driver.query('SELECT * FROM notes');
           for (const row of rows) await replaceReferences(driver, decodeNote(row));

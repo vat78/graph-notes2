@@ -391,6 +391,10 @@ export function isRecord(
       typeof r.authorId === 'string' &&
       typeof r.timestamp === 'string' &&
       Number.isFinite(Date.parse(r.timestamp)) &&
+      (r.startedAt === undefined ||
+        (typeof r.startedAt === 'string' &&
+          Number.isFinite(Date.parse(r.startedAt)) &&
+          Date.parse(r.startedAt) <= Date.parse(r.timestamp))) &&
       typeof r.text === 'string' &&
       ['plain', 'markdown', 'html'].includes(r.textFormat) &&
       !!r.fieldValues &&

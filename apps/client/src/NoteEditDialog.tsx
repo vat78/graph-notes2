@@ -1,10 +1,13 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import type { LocalNotes } from '@my-notes/shared/local-notes';
+import { TYPE_NOTE, type LocalNotes } from '@my-notes/shared/local-notes';
 import type { Note, NoteType } from '@my-notes/shared/notes';
 import { ReferenceEditor } from './ReferenceEditor';
+import { NoteTimeFields } from './NoteTimeFields';
+import type { NotePeriod } from './note-time';
 
 export function NoteEditDialog({
   note,
+  initialPeriod,
   notes,
   types,
   service,
@@ -12,7 +15,8 @@ export function NoteEditDialog({
   onRefresh,
   onCancel,
 }: {
-  note: Note;
+  note?: Note;
+  initialPeriod?: NotePeriod;
   notes: Note[];
   types: NoteType[];
   service: LocalNotes;
@@ -22,7 +26,15 @@ export function NoteEditDialog({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [portalContainer, setPortalContainer] = useState<HTMLElement | null>(null);
-  const [text, setText] = useState(note.text);
+  const [text, setText] = useState(note?.text ?? '');
+  const [period, setPeriod] = useState<NotePeriod>(
+    () =>
+      initialPeriod ?? {
+        startedAt: note?.startedAt ?? note!.timestamp,
+        timestamp: note!.timestamp,
+      },
+  );
+  const [periodChanged, setPeriodChanged] = useState(!note || !!note.startedAt);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState('');
@@ -45,7 +57,15 @@ export function NoteEditDialog({
     setError('');
     try {
       if (!saved) {
-        await service.saveNote({ ...note, text }, note.id, note);
+        await service.saveNote(
+          {
+            ...(note ?? { typeId: TYPE_NOTE, textFormat: 'plain' }),
+            text,
+            ...(periodChanged ? period : {}),
+          },
+          note?.id,
+          note,
+        );
         setSaved(true);
       }
       await onSaved();
@@ -78,12 +98,25 @@ export function NoteEditDialog({
         }}
       >
         <header>
-          <h2 id="note-edit-title">Редактирование заметки</h2>
+          <h2 id="note-edit-title">{note ? 'Редактирование заметки' : 'Новая заметка'}</h2>
         </header>
         <div className="note-edit-body">
+          {!note?.startedAt && note && (
+            <p className="hint">
+              У этой заметки начало не задано. Измените время, чтобы задать интервал.
+            </p>
+          )}
+          <NoteTimeFields
+            value={period}
+            onChange={(value) => {
+              setPeriod(value);
+              setPeriodChanged(true);
+            }}
+            disabled={saving || saved}
+          />
           <ReferenceEditor
             text={text}
-            format={note.textFormat}
+            format={note?.textFormat ?? 'plain'}
             notes={notes}
             types={types}
             service={service}

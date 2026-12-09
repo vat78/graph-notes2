@@ -1,3 +1,4 @@
+import type { NotePeriod } from './note-time';
 import { useEffect, useReducer, useRef, useState } from 'react';
 import type { LocalNotes } from '@my-notes/shared/local-notes';
 import type { Note, NoteReference, NoteType } from '@my-notes/shared/notes';
@@ -41,13 +42,13 @@ export function DirectoryWorkspace({
       config.typeIds.some((id) => id === note.typeId),
   );
   const composer = (record && composers[record.id]) || emptyTaskComposer;
-  async function send(id: string, text: string) {
+  async function send(id: string, text: string, period: NotePeriod) {
     if (pending.current.has(id) || !text.trim()) return false;
     pending.current.add(id);
     dispatch({ type: 'sending', taskId: id });
     let error = '';
     try {
-      await service.createLinkedNote(id, text);
+      await service.createLinkedNote(id, text, period);
       dispatch({ type: 'saved', taskId: id, text });
       await onChange();
       return true;
@@ -134,12 +135,14 @@ export function DirectoryWorkspace({
             onCreateSubtask={
               config.hierarchical ? () => setCreating({ parent: record }) : undefined
             }
+            period={composer.period}
+            onPeriodChange={(period) => dispatch({ type: 'period', taskId: record.id, period })}
             text={composer.text}
             composerVersion={composer.version}
             sending={composer.sending}
             sendError={composer.error}
             onTextChange={(text) => dispatch({ type: 'edit', taskId: record.id, text })}
-            onSend={() => send(record.id, composer.text)}
+            onSend={(period) => send(record.id, composer.text, period)}
             onOpenReference={(note) => {
               if (config.typeIds.some((id) => id === note.typeId)) setSelectedId(note.id);
               else onShowRecord(note);

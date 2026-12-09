@@ -65,6 +65,13 @@ export class SyncStore {
       return;
     }
     const note = record as Note;
+    if (
+      note.startedAt !== undefined &&
+      (typeof note.startedAt !== 'string' ||
+        !Number.isFinite(Date.parse(note.startedAt)) ||
+        Date.parse(note.startedAt) > Date.parse(note.timestamp))
+    )
+      throw new ValidationError('Неверный интервал заметки.');
     const notes = (this.list('note') as Note[]).filter((n) => !n.deletedAt);
     const type = this.get('noteType', note.typeId) as NoteType | undefined;
     if (!type || type.deletedAt) throw new ValidationError('Тип недоступен.');

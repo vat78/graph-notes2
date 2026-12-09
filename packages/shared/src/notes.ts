@@ -27,6 +27,8 @@ export interface NoteType extends Versioned {
 export interface Note extends Versioned {
   typeId: string;
   timestamp: string;
+  /** Start of the described interval; absent on older notes. timestamp is its end. */
+  startedAt?: string;
   authorId: string;
   text: string;
   textFormat: 'plain' | 'markdown' | 'html';

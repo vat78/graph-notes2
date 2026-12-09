@@ -1,3 +1,4 @@
+import type { NotePeriod } from './note-time';
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { TYPE_TASK, type LocalNotes } from '@my-notes/shared/local-notes';
 import type { Note, NoteReference, NoteType } from '@my-notes/shared/notes';
@@ -35,13 +36,13 @@ export function TaskWorkspace({
     (note) => note.id === selectedId && note.typeId === TYPE_TASK && !note.deletedAt,
   );
   const composer = (task && composers[task.id]) || emptyTaskComposer;
-  async function send(taskId: string, text: string) {
+  async function send(taskId: string, text: string, period: NotePeriod) {
     if (sendingTasks.current.has(taskId) || !text.trim()) return false;
     sendingTasks.current.add(taskId);
     dispatch({ type: 'sending', taskId });
     let error = '';
     try {
-      await service.createLinkedNote(taskId, text);
+      await service.createLinkedNote(taskId, text, period);
       dispatch({ type: 'saved', taskId, text });
       await onChange();
       return true;
@@ -119,12 +120,14 @@ export function TaskWorkspace({
             onChange={onChange}
             onBack={() => setSelectedId(undefined)}
             onCreateSubtask={() => setCreating({ parent: task })}
+            period={composer.period}
+            onPeriodChange={(period) => dispatch({ type: 'period', taskId: task.id, period })}
             text={composer.text}
             composerVersion={composer.version}
             sending={composer.sending}
             sendError={composer.error}
             onTextChange={(text) => dispatch({ type: 'edit', taskId: task.id, text })}
-            onSend={() => send(task.id, composer.text)}
+            onSend={(period) => send(task.id, composer.text, period)}
             onOpenReference={(note) => {
               if (note.typeId === TYPE_TASK) setSelectedId(note.id);
               else onShowRecord(note);

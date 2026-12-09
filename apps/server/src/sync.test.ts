@@ -464,3 +464,36 @@ test('technical tombstone joins an identical target cascade without a second jou
     await app.close();
   }
 });
+
+test('HTTP sync preserves note intervals and rejects invalid starts without writing', async () => {
+  const app = createApp({ apiToken, corsOrigins: [], logFile: ':none:', databasePath: ':memory:' });
+  const push = (record: Note | NoteType, entity: ChangeOperation['entity'] = 'note') =>
+    app.inject({
+      method: 'POST',
+      url: '/sync/operations',
+      headers: { authorization },
+      payload: operation(record, entity),
+    });
+  try {
+    for (const type of [plain, userType])
+      assert.equal((await push(type, 'noteType')).json().status, 'accepted');
+    assert.equal((await push(user)).json().status, 'accepted');
+    const interval = { ...note, startedAt: '2026-12-06T09:30:00Z' };
+    const result = (await push(interval)).json();
+    assert.equal(result.status, 'accepted');
+    assert.equal(result.change.record.startedAt, interval.startedAt);
+    const current = result.change.record;
+    for (const startedAt of ['invalid', '2026-12-06T11:00:00Z', null]) {
+      const response = await push({ ...current, startedAt });
+      assert.equal(response.statusCode, 400);
+    }
+    const pulled = await app.inject({
+      method: 'GET',
+      url: '/sync/changes?cursor=0',
+      headers: { authorization },
+    });
+    assert.equal(pulled.json().changes.at(-1).record.startedAt, interval.startedAt);
+  } finally {
+    await app.close();
+  }
+});

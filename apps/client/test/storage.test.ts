@@ -356,6 +356,27 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
       await store.transaction((tx) => tx.putNote({ ...note, deletedAt: note.updatedAt }));
       assert.deepEqual(await refs(), []);
     });
+    if (kind === 'SQLite')
+      it('upgrades v2 notes without touching legacy records or queued snapshots', async () => {
+        // The pre-interval database has no startedAt column at all.
+        const before = await service.snapshot();
+        await store.close();
+        const db = new DatabaseSync(join(directory, 'test.sqlite'));
+        db.exec('ALTER TABLE notes DROP COLUMN startedAt; PRAGMA user_version = 2;');
+        db.close();
+        store = await open();
+        service = new LocalNotes(store);
+        const after = await service.snapshot();
+        assert.deepEqual(after.operations, before.operations);
+        assert.deepEqual(
+          after.notes,
+          before.notes.map(({ startedAt: _start, ...note }) => note),
+        );
+        await store.close();
+        store = await open();
+        service = new LocalNotes(store);
+        assert.deepEqual(await service.snapshot(), after);
+      });
     it('backfills version 1 storage without changing records or queued operation snapshots', async () => {
       const before = await service.snapshot();
       if (kind === 'SQLite') {

@@ -860,3 +860,179 @@ fieldset:disabled .reference-editor-input {
 .directory-record.project-task {
   grid-template-columns: minmax(0, 1fr);
 }
+
+.note-time-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  border: 1px solid #d7e2e6;
+  border-radius: 0.6rem;
+  padding: 0.65rem;
+  min-width: 0;
+}
+.note-time-fields label {
+  flex: 1 1 15rem;
+  min-width: 0;
+}
+.note-time-fields input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.note-time-fields p {
+  flex-basis: 100%;
+  margin: 0;
+}
+.task-composer-time {
+  flex-shrink: 0;
+  padding: 0.25rem 1rem;
+}
+.task-composer-time summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: #48656d;
+}
+.calendar-workspace {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.calendar-navigation button {
+  width: auto;
+  flex-shrink: 0;
+}
+.calendar-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+.calendar-toolbar h2 {
+  margin: 0;
+}
+.calendar-navigation {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.calendar-navigation label {
+  margin: 0;
+  font-size: 0.8rem;
+}
+.calendar-navigation input {
+  display: block;
+  margin: 0;
+  max-width: 11rem;
+}
+.calendar-scroll {
+  flex: 1;
+  min-height: 240px;
+  overflow-y: auto;
+  border: 1px solid #d4e2e7;
+  border-radius: 0.75rem;
+  background: #fff;
+}
+.calendar-day {
+  position: relative;
+  height: 2304px;
+  margin-right: 0.4rem;
+}
+.calendar-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 48px;
+  border-top: 1px dashed #e3ebee;
+  pointer-events: none;
+}
+.calendar-hour {
+  border-top: 1px solid #cfdde3;
+}
+.calendar-line > span {
+  display: block;
+  width: 3.8rem;
+  padding: 0.2rem 0.35rem;
+  font-size: 0.75rem;
+  color: #48656d;
+}
+.calendar-track {
+  position: absolute;
+  left: 4rem;
+  right: 0;
+  top: 0;
+  bottom: 0;
+}
+.calendar-slot {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #246075;
+  box-shadow: none;
+}
+.calendar-slot > span {
+  opacity: 0;
+  font-size: 0.8rem;
+}
+.calendar-slot:hover,
+.calendar-slot:focus-visible {
+  background: #edf7fa;
+}
+.calendar-slot:hover > span,
+.calendar-slot:focus-visible > span {
+  opacity: 1;
+}
+.calendar-note {
+  position: absolute;
+  margin: 0;
+  padding: 2px 7px;
+  overflow: hidden;
+  border: 1px solid #7db2c5;
+  border-left: 3px solid #32738b;
+  border-radius: 5px;
+  background: #dfedf4;
+  color: #173e4d;
+  text-align: left;
+  box-sizing: border-box;
+  box-shadow: none;
+}
+.calendar-note:hover {
+  background: #cde3ee;
+}
+.calendar-note-time {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.calendar-note-text {
+  display: block;
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .calendar-navigation {
+    width: 100%;
+  }
+  .calendar-navigation button {
+    padding: 0.5rem;
+  }
+  .note-time-fields label {
+    flex-basis: 100%;
+  }
+  .calendar-track {
+    left: 3.3rem;
+  }
+  .calendar-line > span {
+    width: 3.2rem;
+    font-size: 0.7rem;
+  }
+}

@@ -17,7 +17,7 @@ export const TYPE_TASK = 'type-task';
 export const TYPE_TECHNICAL = 'type-technical';
 export const DEMO_USER = 'user-demo';
 export type NoteInput = Pick<Note, 'typeId' | 'text' | 'textFormat'> &
-  Partial<Pick<Note, 'title' | 'timestamp' | 'parentId' | 'fieldValues'>>;
+  Partial<Pick<Note, 'title' | 'timestamp' | 'startedAt' | 'parentId' | 'fieldValues'>>;
 export type TypeInput = Pick<
   NoteType,
   'name' | 'color' | 'icon' | 'referenceable' | 'hierarchical' | 'searchSymbol' | 'fields'
@@ -131,6 +131,18 @@ function createUuid(): string {
   bytes[8] = (bytes[8] & 0x3f) | 0x80;
   const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/** Latest completed note on the end's local day; planned notes never move the start forward. */
+export function defaultNoteStart(notes: Note[], end: string): string {
+  const finish = new Date(end);
+  const day = new Date(finish.getFullYear(), finish.getMonth(), finish.getDate()).getTime();
+  const latest = notes
+    .filter((note) => !note.deletedAt && note.typeId === TYPE_NOTE)
+    .map((note) => Date.parse(note.timestamp))
+    .filter((time) => time >= day && time <= finish.getTime())
+    .sort((a, b) => b - a)[0];
+  return latest === undefined ? end : new Date(latest).toISOString();
 }
 
 export class LocalNotes {
@@ -434,8 +446,20 @@ export class LocalNotes {
       const stamp = await this.stamp(tx, previous);
       const timestamp = input.timestamp ?? previous?.timestamp ?? stamp.createdAt;
       if (!validTime(timestamp)) fail('Неверное время записи.');
+      const startedAt =
+        input.startedAt ??
+        previous?.startedAt ??
+        (!previous && type.id === TYPE_NOTE
+          ? defaultNoteStart(await tx.listNotes(), timestamp)
+          : undefined);
+      if (
+        startedAt !== undefined &&
+        (!validTime(startedAt) || Date.parse(startedAt) > Date.parse(timestamp))
+      )
+        fail('Начало заметки должно быть корректным временем не позже завершения.');
       const note: Note = {
         ...stamp,
+        ...(startedAt === undefined ? {} : { startedAt }),
         id: noteId,
         typeId: type.id,
         authorId: previous?.authorId ?? DEMO_USER,
@@ -450,7 +474,14 @@ export class LocalNotes {
       await this.queue(tx, 'note', note);
       // Minimal history for the prototype, in the same transaction as the edit.
       if (previous && type.referenceable) {
-        const changes = ['title', 'text', 'textFormat', 'timestamp', 'fieldValues'].filter(
+        const changes = [
+          'title',
+          'text',
+          'textFormat',
+          'timestamp',
+          'startedAt',
+          'fieldValues',
+        ].filter(
           (key) =>
             JSON.stringify(previous[key as keyof Note]) !== JSON.stringify(note[key as keyof Note]),
         );
@@ -473,7 +504,11 @@ export class LocalNotes {
     });
   }
 
-  async createLinkedNote(targetId: string, text: string): Promise<Note> {
+  async createLinkedNote(
+    targetId: string,
+    text: string,
+    period: Pick<NoteInput, 'startedAt' | 'timestamp'> = {},
+  ): Promise<Note> {
     return this.store.transaction(async (tx) => {
       const target = await tx.getNote(targetId);
       const targetType = target ? await tx.getType(target.typeId) : undefined;
@@ -486,12 +521,21 @@ export class LocalNotes {
       if (!author || author.deletedAt || author.typeId !== TYPE_USER)
         fail('Тестовый пользователь недоступен.');
       const stamp = await this.stamp(tx);
+      const timestamp = period.timestamp ?? stamp.createdAt;
+      const startedAt = period.startedAt ?? defaultNoteStart(await tx.listNotes(), timestamp);
+      if (
+        !validTime(timestamp) ||
+        !validTime(startedAt) ||
+        Date.parse(startedAt) > Date.parse(timestamp)
+      )
+        fail('Начало заметки должно быть корректным временем не позже завершения.');
       const note: Note = {
         ...stamp,
         id: this.uuid(),
         typeId: TYPE_NOTE,
+        startedAt,
         authorId: DEMO_USER,
-        timestamp: stamp.createdAt,
+        timestamp,
         text: parseReferences(text, 'plain').some(
           (part) => part.kind === 'reference' && part.targetId === targetId,
         )

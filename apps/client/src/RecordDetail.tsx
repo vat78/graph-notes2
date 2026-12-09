@@ -1,6 +1,8 @@
+import { useCurrentTime } from './use-current-time';
 import { useLayoutEffect, useRef, useState } from 'react';
 import {
   TYPE_USER,
+  defaultNoteStart,
   TYPE_TASK,
   TYPE_TECHNICAL,
   type LocalNotes,
@@ -12,6 +14,8 @@ import { ReferenceText } from './ReferenceText';
 import { taskDueDate } from './task-list';
 import { TaskIcon } from './TaskIcon';
 import { ReferenceEditor } from './ReferenceEditor';
+import { NoteTimeFields } from './NoteTimeFields';
+import { noteTimeLabel, type NotePeriod } from './note-time';
 import { NoteEditDialog } from './NoteEditDialog';
 
 function messageInk(color: string) {
@@ -41,6 +45,8 @@ export function RecordDetail({
   sending,
   sendError,
   onSend,
+  period,
+  onPeriodChange,
 }: {
   record: Note;
   feed: Note[];
@@ -58,8 +64,12 @@ export function RecordDetail({
   composerVersion: number;
   sending: boolean;
   sendError: string;
-  onSend: () => Promise<boolean>;
+  period?: NotePeriod;
+  onPeriodChange: (period: NotePeriod) => void;
+  onSend: (period: NotePeriod) => Promise<boolean>;
 }) {
+  const end = useCurrentTime();
+  const notePeriod = period ?? { timestamp: end, startedAt: defaultNoteStart(notes, end) };
   const isTask = record.typeId === TYPE_TASK;
   const editLabel = isTask ? 'Редактировать задачу' : 'Редактировать запись';
   const descriptionLabel = isTask ? 'Описание задачи' : 'Описание записи';
@@ -137,7 +147,7 @@ export function RecordDetail({
     if (sending || !text.trim()) return;
     setError('');
     followEnd.current = true;
-    if (await onSend()) {
+    if (await onSend(notePeriod)) {
       requestAnimationFrame(() =>
         composer.current
           ?.querySelector<HTMLElement>('[contenteditable="true"]')
@@ -356,13 +366,7 @@ export function RecordDetail({
                       onNavigate={onOpenReference}
                     />
                     <time className="task-message-time" dateTime={note.timestamp}>
-                      {new Date(note.timestamp).toLocaleString('ru-RU', {
-                        day: '2-digit',
-                        month: '2-digit',
-                        year: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
+                      {noteTimeLabel(note)}
                     </time>
                   </div>
                 </li>
@@ -375,6 +379,10 @@ export function RecordDetail({
           </p>
         )}
       </div>
+      <details className="task-composer-time">
+        <summary>Время заметки</summary>
+        <NoteTimeFields value={notePeriod} onChange={onPeriodChange} disabled={sending} />
+      </details>
       <form
         className="task-composer"
         onSubmit={(event) => {
