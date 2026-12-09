@@ -11,16 +11,25 @@ export const ReferenceDataContext = createContext<{ notes: Note[]; types: NoteTy
 function EditorReference({ targetId }: { targetId: string }) {
   const { notes, types } = useContext(ReferenceDataContext);
   const target = referenceTarget(targetId, notes, types);
+  // Android keyboards can include non-editable descendants in surrounding
+  // text, then reinsert a link's label when recomposing after punctuation is
+  // deleted. Keep the visible label in CSS and the accessible name in ARIA so
+  // the IME only receives editable text. Clipboard export still uses the ID.
   return target ? (
-    <a className="note-reference" href={`#note-${targetId}`} title={targetId}>
-      <span aria-hidden="true">{types.find((type) => type.id === target.typeId)?.icon}</span>
-      {'\u00a0'}
-      {target.title}
-    </a>
+    <a
+      className="note-reference"
+      href={`#note-${targetId}`}
+      title={targetId}
+      aria-label={target.title}
+      data-reference-label={`${types.find((type) => type.id === target.typeId)?.icon ?? ''}\u00a0${target.title}`}
+    />
   ) : (
-    <span className="broken-reference" title={targetId}>
-      [Недоступная запись]
-    </span>
+    <span
+      className="broken-reference"
+      title={targetId}
+      aria-label="Недоступная запись"
+      data-reference-label="[Недоступная запись]"
+    />
   );
 }
 

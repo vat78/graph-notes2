@@ -151,8 +151,9 @@ export function referenceSearch(
   for (const { symbol, start } of symbols) {
     if (start < 0 || (start > 0 && !/\s|[([{]/.test(text[start - 1])) || escaped(text, start))
       continue;
-    const query = prefix.slice(start + symbol.length);
-    if (!/^\p{L}{2}/u.test(query) || /[\r\n[\]<>]/.test(query)) continue;
+    const rawQuery = prefix.slice(start + symbol.length);
+    const query = rawQuery.trim();
+    if (!/^\p{L}{2}/u.test(query) || /[\r\n[\]<>]/.test(rawQuery)) continue;
     if (literalRanges(text, format).some(([a, b]) => start >= a && start < b)) continue;
     const matchingTypes = types.filter(
       (t) => !t.deletedAt && t.referenceable && t.searchSymbol === symbol,

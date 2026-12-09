@@ -1,7 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { createEditor, $createParagraphNode, $createTextNode, $getRoot } from 'lexical';
-import { ReferenceNode } from '../src/editor-reference.tsx';
+import { ReferenceDataContext, ReferenceNode } from '../src/editor-reference.tsx';
+import type { Note, NoteType } from '@my-notes/shared/notes';
 import {
   editorSource,
   normalizeEditorReferences,
@@ -91,4 +94,36 @@ test('format/code changes convert links back to literal source without losing se
     },
     { discrete: true },
   );
+});
+
+test('reference labels stay visible and accessible without becoming IME surrounding text', () => {
+  const instance = editor();
+  instance.update(() => setEditorSource('[[target]]', 'plain'), { discrete: true });
+  instance.getEditorState().read(() => {
+    const reference = $getRoot().getFirstChildOrThrow().getFirstChildOrThrow() as ReferenceNode;
+    for (const available of [true, false]) {
+      const markup = renderToStaticMarkup(
+        createElement(
+          ReferenceDataContext.Provider,
+          {
+            value: {
+              notes: available
+                ? [{ id: 'target', typeId: 'person', title: 'Иван Петров' } as Note]
+                : [],
+              types: [{ id: 'person', icon: '👤', referenceable: true } as NoteType],
+            },
+          },
+          reference.decorate(),
+        ),
+      );
+      assert.equal(markup.replace(/<[^>]*>/g, ''), '', 'IME must not see the displayed label');
+      assert.match(markup, /data-reference-label="[^"]+"/);
+      assert.match(
+        markup,
+        available ? /aria-label="Иван Петров"/ : /aria-label="Недоступная запись"/,
+      );
+      if (available) assert.match(markup, /href="#note-target"/);
+      assert.equal(reference.getTextContent(), '[[target]]');
+    }
+  });
 });

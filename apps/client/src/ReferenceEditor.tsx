@@ -14,6 +14,7 @@ import {
   $getRoot,
   $getSelection,
   $isRangeSelection,
+  $setCompositionKey,
   COMMAND_PRIORITY_HIGH,
   HISTORY_PUSH_TAG,
   KEY_DOWN_COMMAND,
@@ -97,7 +98,7 @@ function EditorInput({
     end: number;
   }>();
   const search =
-    !disabled && focused && !dismissed && !composing && cursor !== undefined
+    !disabled && focused && !dismissed && cursor !== undefined
       ? referenceSearch(
           text,
           format,
@@ -222,6 +223,7 @@ function EditorInput({
     if (!range) return;
     editor.update(
       () => {
+        $setCompositionKey(null);
         selectSource(range.start, range.end);
         const selection = $getSelection();
         if (!$isRangeSelection(selection)) return;

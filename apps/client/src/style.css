@@ -701,6 +701,9 @@ label {
   color: #205b48;
   font-weight: 600;
 }
+.editor-reference [data-reference-label]::before {
+  content: attr(data-reference-label);
+}
 .broken-reference {
   color: #7c281d;
   background: #fce1db;

@@ -206,3 +206,36 @@ test('search combines referenceable types sharing a symbol, resolves current tit
     await store.db.delete();
   }
 });
+
+test('search trims query edges while preserving replacement offsets, inner spaces and literal guards', async () => {
+  const store = new IndexedDbStore(`reference-whitespace-${crypto.randomUUID()}`);
+  try {
+    const service = new LocalNotes(store);
+    await service.initialize();
+    const { notes, types } = await service.snapshot();
+    const user = { ...notes.find((note) => note.typeId === TYPE_USER)!, title: 'Иван Петров' };
+    for (const format of ['plain', 'markdown', 'html'] as const) {
+      for (const raw of ['ив', ' ив', 'ив ', '  ив  ', '\tИван Пе\u00a0']) {
+        const prefix = `До @${raw}`;
+        const search = referenceSearch(`${prefix} хвост`, format, prefix.length, [user], types);
+        assert.ok(search);
+        assert.equal(search.query, raw.trim());
+        assert.equal(search.start, 3);
+        assert.equal(search.end, prefix.length);
+        assert.deepEqual(search.candidates, [user]);
+      }
+      for (const raw of [' ', ' и ', '\nив', 'ив\r', 'ив\n', 'ив[']) {
+        const source = `@${raw}`;
+        assert.equal(referenceSearch(source, format, source.length, [user], types), undefined);
+      }
+    }
+    const source = '@Иван  Петров ';
+    assert.deepEqual(
+      referenceSearch(source, 'plain', source.length, [user], types)?.candidates,
+      [],
+    );
+  } finally {
+    await store.close();
+    await store.db.delete();
+  }
+});
