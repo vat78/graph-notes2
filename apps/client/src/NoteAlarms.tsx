@@ -50,9 +50,6 @@ export function NoteAlarms({ notes }: { notes: Note[] }) {
   }
   return (
     <aside aria-label="Будильники заметок">
-      <p className="hint">
-        Будильник за 5 минут до начала заметки. Звук повторяется до нажатия «Отключить».
-      </p>
       {error && <p role="alert">{error}</p>}
       {status && !status.notifications && (
         <button type="button" onClick={() => void request('notifications')}>
