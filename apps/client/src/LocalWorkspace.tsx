@@ -18,6 +18,7 @@ import { ReferenceEditor } from './ReferenceEditor';
 import { ReferenceText } from './ReferenceText';
 import { CalendarWorkspace } from './CalendarWorkspace';
 import { NoteTimeFields } from './NoteTimeFields';
+import { NoteAlarms } from './NoteAlarms';
 import { noteTimeLabel } from './note-time';
 import { TaskWorkspace } from './TaskWorkspace';
 import { DirectoryWorkspace } from './DirectoryWorkspace';
@@ -188,6 +189,7 @@ export function LocalWorkspace({
   const type = data?.types.find((t) => t.id === draft.typeId);
   return (
     <section className="workspace" aria-label="Содержимое раздела">
+      {data && <NoteAlarms notes={data.notes} />}
       {view === 'records' && <h2>Локальные записи</h2>}
       {error && (
         <p role="alert" className="result error">

@@ -1,13 +1,27 @@
 package ru.vat78.mynotes;
 
 import android.content.pm.ApplicationInfo;
+import android.content.Intent;
 import android.os.Bundle;
 import android.webkit.WebSettings;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
     @Override
+    public void onResume() {
+        super.onResume();
+        try {
+            if (NoteAlarmStore.ringing(this).length() > 0) {
+                startActivity(new Intent(this, NoteAlarmActivity.class));
+            }
+        } catch (Exception error) {
+            android.util.Log.e("NoteAlarms", "Unable to open active alarms", error);
+        }
+    }
+
+    @Override
     public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(NoteAlarmsPlugin.class);
         super.onCreate(savedInstanceState);
         // Local HTTP servers are useful for the prototype; release keeps HTTPS only.
         if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
