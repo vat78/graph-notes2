@@ -12,9 +12,19 @@ export function TaskIcon({
     | 'send'
     | 'circle'
     | 'hammer'
+    | 'home'
+    | 'projects'
+    | 'firm'
+    | 'tag'
+    | 'records'
     | 'add';
 }) {
   const paths = {
+    home: 'm3 10 9-7 9 7M5 9v12h5v-7h4v7h5V9',
+    projects: 'M3 7h6l2 3h10v11H3V7Zm0 0V4h7l2 3h9v3',
+    firm: 'M4 21V3h12v18M16 10h4v11M2 21h20M8 7h4M8 11h4M8 15h4M8 21v-3h4v3',
+    tag: 'm3 3 9 0 9 9-9 9-9-9V3Zm5 5h.01',
+    records: 'M6 3h9l4 4v14H6V3Zm9 0v5h4M9 12h7M9 16h7',
     add: 'M12 5v14M5 12h14',
     calendar: 'M8 2v4m8-4v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14H3V6a2 2 0 0 1 2-2Zm3 10h2m4 0h2m-8 4h2',
     author: 'M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2a8 8 0 0 1 16 0v2',

@@ -9,51 +9,93 @@
 body {
   margin: 0;
 }
-main {
-  max-width: 580px;
-  margin: 24px auto;
-  padding: max(28px, env(safe-area-inset-top)) 24px 32px;
-}
-.app-tabs {
-  display: flex;
-  gap: 24px;
-  overflow-x: auto;
-  margin: 16px 0 0;
-  border-bottom: 1px solid #e5ebe8;
-}
-.app-tabs button {
-  flex-shrink: 0;
-  white-space: nowrap;
-  width: auto;
-  background: transparent;
-  color: #6c7c76;
-  border-radius: 0;
-  border-bottom: 3px solid transparent;
-  padding: 12px 0;
-}
-.app-tabs button[aria-selected='true'] {
-  border-bottom-color: #205b48;
-  color: #205b48;
-}
-main.task-screen {
-  display: flex;
-  flex-direction: column;
-  max-width: 1280px;
+main.app-shell {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  max-width: 1520px;
   height: 100dvh;
-  min-height: 100dvh;
   margin: 0 auto;
-  padding: max(24px, env(safe-area-inset-top)) 16px 24px;
   background: white;
 }
-.task-screen > h1,
-.task-screen > .app-tabs {
+.app-navigation {
+  overflow-y: auto;
+  padding: max(32px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+  border-right: 1px solid #e5ebe8;
+  background: #f6f8f6;
+}
+.app-navigation h2 {
+  margin: 0 12px 24px;
+  font-size: 20px;
+}
+.navigation-hint {
+  display: none;
+}
+.app-navigation ul {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.app-navigation button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 12px;
+  text-align: left;
+  background: transparent;
+  color: #426257;
+}
+.app-navigation button svg {
   flex-shrink: 0;
 }
-.task-screen > [role='tabpanel'] {
+.app-navigation button:hover,
+.app-navigation button[aria-current='page'] {
+  background: #e1eee6;
+  color: #205b48;
+}
+.app-content {
+  min-width: 0;
+  min-height: 0;
+  padding: max(24px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+}
+.app-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+  margin-bottom: 16px;
+}
+.app-header h1 {
+  font-size: 24px;
+  letter-spacing: -0.5px;
+  margin: 0;
+}
+.app-header .home-button {
+  flex-basis: 44px;
+  width: 44px;
+  height: 44px;
+}
+.task-screen {
+  display: flex;
+  flex-direction: column;
+}
+.task-screen > .workspace {
   display: flex;
   flex-direction: column;
   flex: 1;
   min-height: 0;
+}
+.records-screen {
+  overflow-y: auto;
+  padding-right: max(24px, env(safe-area-inset-right));
+  padding-left: 24px;
+}
+.records-screen > :not(.app-header) {
+  max-width: 580px;
+  margin-left: auto;
+  margin-right: auto;
 }
 .task-layout {
   display: grid;
@@ -368,18 +410,44 @@ main.task-screen {
     display: block;
     flex: 1;
   }
-  .task-screen:has(.task-layout[data-open='true']) {
-    padding: env(safe-area-inset-top) 0 0;
+  main.app-shell {
+    display: block;
   }
-  .task-screen:has(.task-layout[data-open='true']) > h1,
-  .task-screen:has(.task-layout[data-open='true']) > .app-tabs {
+  .app-navigation {
+    display: none;
+    height: 100%;
+    border: 0;
+    padding-left: max(20px, env(safe-area-inset-left));
+    padding-right: max(20px, env(safe-area-inset-right));
+  }
+  .app-navigation h2 {
+    margin: 12px 12px 8px;
+    font-size: 28px;
+  }
+  .navigation-hint {
+    display: block;
+    margin: 0 12px 28px;
+    color: #63796f;
+  }
+  .app-content {
+    height: 100%;
+    padding-left: max(16px, env(safe-area-inset-left));
+    padding-right: max(16px, env(safe-area-inset-right));
+  }
+  .app-shell[data-home='true'] > .app-navigation {
+    display: block;
+  }
+  .app-shell[data-home='true'] > .app-content {
     display: none;
   }
-}
-.task-screen h1 {
-  font-size: 24px;
-  letter-spacing: -0.5px;
-  margin: 8px 0 16px;
+  .task-screen:has(.task-layout[data-open='true']) {
+    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  }
+  .task-screen:has(.task-layout[data-open='true']) > .app-header {
+    padding: 4px max(12px, env(safe-area-inset-right)) 4px max(12px, env(safe-area-inset-left));
+    margin: 0;
+    border-bottom: 1px solid #e5ebe8;
+  }
 }
 .task-filters {
   display: flex;

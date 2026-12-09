@@ -187,7 +187,7 @@ export function LocalWorkspace({
   }
   const type = data?.types.find((t) => t.id === draft.typeId);
   return (
-    <section role="tabpanel" id={`panel-${view}`} aria-labelledby={`tab-${view}`}>
+    <section className="workspace" aria-label="Содержимое раздела">
       {view === 'records' && <h2>Локальные записи</h2>}
       {error && (
         <p role="alert" className="result error">

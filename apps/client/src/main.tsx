@@ -1,9 +1,10 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Capacitor } from '@capacitor/core';
 import { isHealthResponse } from '@my-notes/shared/health';
 import './style.css';
 import { directories, type AppView } from './directories';
+import { TaskIcon } from './TaskIcon';
 import { LocalWorkspace } from './LocalWorkspace';
 import { readServerToken, saveServerToken, serverRequest } from './server-connection';
 
@@ -18,8 +19,35 @@ const viewLabels: Record<AppView, string> = {
   records: 'Записи',
 };
 
+const viewIcons = {
+  tasks: 'task',
+  calendar: 'calendar',
+  projects: 'projects',
+  people: 'author',
+  firms: 'firm',
+  tags: 'tag',
+  records: 'records',
+} as const;
+
 function App() {
   const [view, setView] = useState<(typeof views)[number]>('tasks');
+  const [home, setHome] = useState(() => window.matchMedia('(max-width: 859px)').matches);
+  const navigation = useRef<HTMLElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (home)
+      navigation.current?.querySelector<HTMLButtonElement>(`[data-view="${view}"]`)?.focus();
+    else heading.current?.focus();
+  }, [view, home]);
+  function openView(next: AppView) {
+    setView(next);
+    setHome(false);
+  }
+  function goHome() {
+    setHome(true);
+    // Also focus the list when Home is used again after resizing to a wide screen.
+    navigation.current?.querySelector<HTMLButtonElement>(`[data-view="${view}"]`)?.focus();
+  }
   const [address, setAddress] = useState(
     localStorage.getItem('serverAddress') ??
       import.meta.env.VITE_API_URL ??
@@ -50,80 +78,84 @@ function App() {
     }
   }
   return (
-    <main className={view !== 'records' ? 'task-screen' : undefined}>
-      {view === 'records' && <p className="eyebrow">Технический прототип · этап 2</p>}
-      <h1>Мои заметки</h1>
-      {view === 'records' && (
-        <>
-          <p>Записи сохраняются на устройстве и доступны без связи с сервером.</p>
-          <p className="platform">
-            Клиент: {Capacitor.getPlatform() === 'android' ? 'Android' : 'браузер'}
-          </p>
-        </>
-      )}
-      <div role="tablist" aria-label="Разделы приложения" className="app-tabs">
-        {views.map((tab, index) => (
+    <main className="app-shell" data-home={home}>
+      <nav ref={navigation} className="app-navigation" aria-label="Разделы приложения">
+        <h2>Мои заметки</h2>
+        <p className="navigation-hint">Выберите раздел</p>
+        <ul>
+          {views.map((item) => (
+            <li key={item}>
+              <button
+                type="button"
+                data-view={item}
+                aria-current={view === item ? 'page' : undefined}
+                onClick={() => openView(item)}
+              >
+                <TaskIcon kind={viewIcons[item]} />
+                {viewLabels[item]}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <div className={`app-content${view !== 'records' ? ' task-screen' : ' records-screen'}`}>
+        <header className="app-header">
           <button
-            key={tab}
             type="button"
-            role="tab"
-            id={`tab-${tab}`}
-            aria-selected={view === tab}
-            aria-controls={`panel-${tab}`}
-            tabIndex={view === tab ? 0 : -1}
-            onClick={() => setView(tab)}
-            onKeyDown={(event) => {
-              if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-              event.preventDefault();
-              const next =
-                event.key === 'Home'
-                  ? 'tasks'
-                  : event.key === 'End'
-                    ? 'records'
-                    : views[
-                        (index + (event.key === 'ArrowRight' ? 1 : -1) + views.length) %
-                          views.length
-                      ]!;
-              setView(next);
-              document.getElementById(`tab-${next}`)?.focus();
-            }}
+            className="task-icon-button home-button"
+            aria-label="Домой"
+            title="Домой"
+            onClick={goHome}
           >
-            {viewLabels[tab]}
+            <TaskIcon kind="home" />
           </button>
-        ))}
+          <h1 ref={heading} tabIndex={-1}>
+            {viewLabels[view]}
+          </h1>
+        </header>
+        {view === 'records' && (
+          <>
+            <p>Записи сохраняются на устройстве и доступны без связи с сервером.</p>
+            <p className="platform">
+              Клиент: {Capacitor.getPlatform() === 'android' ? 'Android' : 'браузер'}
+            </p>
+          </>
+        )}
+        <LocalWorkspace
+          view={view}
+          onViewChange={openView}
+          address={address}
+          apiToken={apiToken}
+          onApiTokenChange={(value) => {
+            setApiToken(value);
+            saveServerToken(localStorage, address, value);
+            setResult(null);
+          }}
+          onAddressChange={(value) => {
+            setAddress(value);
+            setApiToken(readServerToken(localStorage, value));
+            setResult(null);
+            localStorage.setItem('serverAddress', value);
+          }}
+        />
+        {view === 'records' && (
+          <details className="connection">
+            <summary>Проверка соединения с сервером</summary>
+            <form onSubmit={check}>
+              <button disabled={pending}>
+                {pending ? 'Подключение…' : 'Проверить соединение'}
+              </button>
+            </form>
+            <div className={result ? (result.ok ? 'result success' : 'result error') : 'result'}>
+              <output aria-live="polite">{result?.text}</output>
+            </div>
+            <p className="hint">
+              На телефоне используйте адрес компьютера в общей Wi-Fi сети или USB-подключение через
+              adb reverse.
+            </p>
+          </details>
+        )}
       </div>
-      <LocalWorkspace
-        view={view}
-        onViewChange={setView}
-        address={address}
-        apiToken={apiToken}
-        onApiTokenChange={(value) => {
-          setApiToken(value);
-          saveServerToken(localStorage, address, value);
-          setResult(null);
-        }}
-        onAddressChange={(value) => {
-          setAddress(value);
-          setApiToken(readServerToken(localStorage, value));
-          setResult(null);
-          localStorage.setItem('serverAddress', value);
-        }}
-      />
-      {view === 'records' && (
-        <details className="connection">
-          <summary>Проверка соединения с сервером</summary>
-          <form onSubmit={check}>
-            <button disabled={pending}>{pending ? 'Подключение…' : 'Проверить соединение'}</button>
-          </form>
-          <div className={result ? (result.ok ? 'result success' : 'result error') : 'result'}>
-            <output aria-live="polite">{result?.text}</output>
-          </div>
-          <p className="hint">
-            На телефоне используйте адрес компьютера в общей Wi-Fi сети или USB-подключение через
-            adb reverse.
-          </p>
-        </details>
-      )}
     </main>
   );
 }
