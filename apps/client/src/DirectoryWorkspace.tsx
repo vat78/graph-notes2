@@ -42,6 +42,15 @@ export function DirectoryWorkspace({
       config.typeIds.some((id) => id === note.typeId),
   );
   const composer = (record && composers[record.id]) || emptyTaskComposer;
+  function revealInTree(saved: Note) {
+    const ancestors = new Set<string>();
+    let id = saved.parentId;
+    while (id && !ancestors.has(id)) {
+      ancestors.add(id);
+      id = notes.find((note) => note.id === id)?.parentId;
+    }
+    setExpanded((current) => new Set([...current, ...ancestors]));
+  }
   async function send(id: string, text: string, period: NotePeriod) {
     if (pending.current.has(id) || !text.trim()) return false;
     pending.current.add(id);
@@ -84,17 +93,12 @@ export function DirectoryWorkspace({
           parent={creating.parent}
           recordType={createType}
           heading={config.createTitle}
+          notes={notes}
           service={service}
           onCancel={() => setCreating(undefined)}
           onSaved={async (created) => {
             await onChange();
-            const ancestors = new Set<string>();
-            let id = created.parentId;
-            while (id && !ancestors.has(id)) {
-              ancestors.add(id);
-              id = notes.find((note) => note.id === id)?.parentId;
-            }
-            setExpanded((current) => new Set([...current, ...ancestors]));
+            revealInTree(created);
             setSelectedId(created.id);
             setCreating(undefined);
           }}
@@ -129,6 +133,7 @@ export function DirectoryWorkspace({
             types={types}
             service={service}
             onChange={onChange}
+            onRecordSaved={revealInTree}
             onBack={() => setSelectedId(undefined)}
             backLabel={config.backLabel}
             childLabel={config.childLabel}

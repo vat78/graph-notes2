@@ -36,6 +36,15 @@ export function TaskWorkspace({
     (note) => note.id === selectedId && note.typeId === TYPE_TASK && !note.deletedAt,
   );
   const composer = (task && composers[task.id]) || emptyTaskComposer;
+  function revealInTree(saved: Note) {
+    const ancestors = new Set<string>();
+    let parentId = saved.parentId;
+    while (parentId && !ancestors.has(parentId)) {
+      ancestors.add(parentId);
+      parentId = notes.find((note) => note.id === parentId)?.parentId;
+    }
+    setExpanded((current) => new Set([...current, ...ancestors]));
+  }
   async function send(taskId: string, text: string, period: NotePeriod) {
     if (sendingTasks.current.has(taskId) || !text.trim()) return false;
     sendingTasks.current.add(taskId);
@@ -74,17 +83,12 @@ export function TaskWorkspace({
         <CreateRecordDialog
           parent={creating.parent}
           project={tree}
+          notes={notes}
           service={service}
           onCancel={() => setCreating(undefined)}
           onSaved={async (created) => {
             await onChange();
-            const ancestors = new Set<string>();
-            let parentId = created.parentId;
-            while (parentId && !ancestors.has(parentId)) {
-              ancestors.add(parentId);
-              parentId = notes.find((note) => note.id === parentId)?.parentId;
-            }
-            setExpanded((current) => new Set([...current, ...ancestors]));
+            revealInTree(created);
             setSelectedId(created.id);
             setCreating(undefined);
           }}
@@ -118,6 +122,7 @@ export function TaskWorkspace({
             types={types}
             service={service}
             onChange={onChange}
+            onRecordSaved={revealInTree}
             onBack={() => setSelectedId(undefined)}
             onCreateSubtask={() => setCreating({ parent: task })}
             period={composer.period}

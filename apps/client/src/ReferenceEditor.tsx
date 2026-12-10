@@ -372,6 +372,7 @@ function EditorInput({
             recordType={creating.type}
             heading={`Создать ${creating.type.name}`}
             initialTitle={creating.title}
+            notes={notes}
             service={service}
             onCancel={finishCreating}
             onSaved={async (record) => {

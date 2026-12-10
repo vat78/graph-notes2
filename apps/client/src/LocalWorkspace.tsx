@@ -22,6 +22,7 @@ import { NoteAlarms } from './NoteAlarms';
 import { noteTimeLabel } from './note-time';
 import { TaskWorkspace } from './TaskWorkspace';
 import { DirectoryWorkspace } from './DirectoryWorkspace';
+import { ParentSelect } from './ParentSelect';
 import { directories, type AppView } from './directories';
 
 let opening: Promise<LocalNotes> | undefined;
@@ -362,25 +363,14 @@ export function LocalWorkspace({
                 </label>
               )}
               {type?.hierarchical && (
-                <label>
-                  Родитель
-                  <select
-                    aria-label="Родитель"
-                    value={draft.parentId ?? ''}
-                    onChange={(event) =>
-                      setDraft({ ...draft, parentId: event.target.value || null })
-                    }
-                  >
-                    <option value="">Корень</option>
-                    {data.notes
-                      .filter((n) => n.typeId === type.id && n.id !== editing)
-                      .map((n) => (
-                        <option key={n.id} value={n.id}>
-                          {n.title}
-                        </option>
-                      ))}
-                  </select>
-                </label>
+                <ParentSelect
+                  notes={data.notes}
+                  typeId={type.id}
+                  value={draft.parentId ?? null}
+                  excludeId={editing}
+                  onChange={(parentId) => setDraft({ ...draft, parentId })}
+                  disabled={busy}
+                />
               )}
               <label>
                 Формат

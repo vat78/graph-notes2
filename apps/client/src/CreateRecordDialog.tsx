@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { TYPE_TASK, type LocalNotes } from '@my-notes/shared/local-notes';
 import type { FieldValue, Note, NoteType } from '@my-notes/shared/notes';
+import { ParentSelect } from './ParentSelect';
 
 export function CreateRecordDialog({
   parent,
@@ -8,6 +9,7 @@ export function CreateRecordDialog({
   recordType,
   heading,
   initialTitle = '',
+  notes,
   service,
   onSaved,
   onCancel,
@@ -17,16 +19,20 @@ export function CreateRecordDialog({
   recordType?: NoteType;
   heading?: string;
   initialTitle?: string;
+  notes: Note[];
   service: LocalNotes;
   onSaved: (task: Note) => Promise<void>;
   onCancel: () => void;
 }) {
   const isTask = !recordType || recordType.id === TYPE_TASK;
+  const isHierarchical = recordType?.hierarchical ?? true;
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const [portalContainer, setPortalContainer] = useState<HTMLElement | null>(null);
   const [title, setTitle] = useState(initialTitle);
   const [due, setDue] = useState('');
   const [text, setText] = useState('');
+  const [parentId, setParentId] = useState<string | null>(parent?.id ?? null);
   const [fieldValues, setFieldValues] = useState<Record<string, FieldValue>>({});
   const extraFields = recordType?.fields.filter(
     (field) => !isTask || !['field-closed', 'field-due-date'].includes(field.id),
@@ -37,8 +43,10 @@ export function CreateRecordDialog({
   const [error, setError] = useState('');
   useLayoutEffect(() => {
     const node = dialog.current;
-    node?.showModal();
-    return () => node?.close();
+    if (!node) return;
+    node.showModal();
+    setPortalContainer(node);
+    return () => node.close();
   }, []);
   async function save() {
     if (pending.current) return;
@@ -53,7 +61,7 @@ export function CreateRecordDialog({
           title,
           text,
           textFormat: 'plain',
-          ...((recordType?.hierarchical ?? true) ? { parentId: parent?.id ?? null } : {}),
+          ...((recordType?.hierarchical ?? true) ? { parentId } : {}),
           fieldValues: {
             ...fieldValues,
             ...(isTask
@@ -97,7 +105,6 @@ export function CreateRecordDialog({
           </h2>
         </header>
         <div className="note-edit-body">
-          {parent && <p className="hint">Родитель: {parent.title}</p>}
           <fieldset disabled={saving || !!saved}>
             <label>
               {isTask ? 'Название задачи' : 'Название'}
@@ -108,6 +115,17 @@ export function CreateRecordDialog({
                 onChange={(event) => setTitle(event.target.value)}
               />
             </label>
+            {isHierarchical && (
+              <ParentSelect
+                notes={notes}
+                typeId={recordType?.id ?? TYPE_TASK}
+                value={parentId}
+                onChange={setParentId}
+                disabled={saving || !!saved}
+                label={isTask ? 'Родительская задача' : 'Родитель'}
+                portalContainer={portalContainer}
+              />
+            )}
             {isTask && (
               <label>
                 Срок задачи

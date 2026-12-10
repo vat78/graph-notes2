@@ -17,6 +17,7 @@ import { ReferenceEditor } from './ReferenceEditor';
 import { NoteTimeFields } from './NoteTimeFields';
 import { noteTimeLabel, type NotePeriod } from './note-time';
 import { NoteEditDialog } from './NoteEditDialog';
+import { ParentSelect } from './ParentSelect';
 
 function messageInk(color: string) {
   const rgb = [1, 3, 5].map((start) => Number.parseInt(color.slice(start, start + 2), 16) / 255);
@@ -34,6 +35,7 @@ export function RecordDetail({
   types,
   service,
   onChange,
+  onRecordSaved,
   onBack,
   onCreateSubtask,
   backLabel = 'К списку задач',
@@ -54,6 +56,7 @@ export function RecordDetail({
   types: NoteType[];
   service: LocalNotes;
   onChange: () => Promise<void>;
+  onRecordSaved?: (saved: Note) => void;
   onBack: () => void;
   onCreateSubtask?: () => void;
   backLabel?: string;
@@ -71,6 +74,7 @@ export function RecordDetail({
   const end = useCurrentTime();
   const notePeriod = period ?? { timestamp: end, startedAt: defaultNoteStart(notes, end) };
   const isTask = record.typeId === TYPE_TASK;
+  const isHierarchical = types.find((type) => type.id === record.typeId)?.hierarchical ?? false;
   const editLabel = isTask ? 'Редактировать задачу' : 'Редактировать запись';
   const descriptionLabel = isTask ? 'Описание задачи' : 'Описание записи';
   const titleLabel = isTask ? 'Название задачи' : 'Название';
@@ -85,6 +89,7 @@ export function RecordDetail({
   const [description, setDescription] = useState(record.text);
   const [due, setDue] = useState(taskDueDate(record) ?? '');
   const [closed, setClosed] = useState(record.fieldValues['field-closed'] === true);
+  const [parentId, setParentId] = useState<string | null>(record.parentId ?? null);
   const composer = useRef<HTMLDivElement>(null);
   const messages = useRef<HTMLDivElement>(null);
   const followEnd = useRef(true);
@@ -111,6 +116,7 @@ export function RecordDetail({
     description: string;
     due: string;
     closed: boolean;
+    parentId: string | null;
   }) {
     setSaving(true);
     setError('');
@@ -128,11 +134,12 @@ export function RecordDetail({
         text: values.description,
         textFormat: current.textFormat,
         timestamp: current.timestamp,
-        parentId: current.parentId,
+        ...(isHierarchical ? { parentId: values.parentId } : {}),
         fieldValues,
       };
-      await service.saveNote(input, current.id, current);
+      const saved = await service.saveNote(input, current.id, current);
       await onChange();
+      onRecordSaved?.(saved);
       setEditing(false);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
@@ -186,6 +193,7 @@ export function RecordDetail({
                     description: record.text,
                     due: taskDueDate(record) ?? '',
                     closed: !completed,
+                    parentId: record.parentId ?? null,
                   })
                 }
               >
@@ -222,6 +230,7 @@ export function RecordDetail({
             setEditBase(record);
             setDue(taskDueDate(record) ?? '');
             setClosed(completed);
+            setParentId(record.parentId ?? null);
             setError('');
             setEditing(true);
           }}
@@ -263,7 +272,7 @@ export function RecordDetail({
           className="task-edit"
           onSubmit={(event) => {
             event.preventDefault();
-            void updateRecord({ title, description, due, closed });
+            void updateRecord({ title, description, due, closed, parentId });
           }}
         >
           <fieldset disabled={saving || sending}>
@@ -277,6 +286,17 @@ export function RecordDetail({
                 onChange={(event) => setTitle(event.target.value)}
               />
             </label>
+            {isHierarchical && (
+              <ParentSelect
+                notes={notes}
+                typeId={record.typeId}
+                value={parentId}
+                excludeId={record.id}
+                onChange={setParentId}
+                disabled={saving || sending}
+                label={isTask ? 'Родительская задача' : 'Родитель'}
+              />
+            )}
             <div className="reference-editor-field">
               <span>{descriptionLabel}</span>
               <ReferenceEditor

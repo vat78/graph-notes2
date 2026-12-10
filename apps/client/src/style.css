@@ -858,6 +858,33 @@ summary {
   padding: 8px 10px;
 }
 
+.parent-select {
+  display: grid;
+  gap: 8px;
+}
+.parent-select-popup {
+  z-index: 110;
+}
+.parent-select-popup button {
+  grid-template-columns: minmax(0, 1fr) 1.25em;
+}
+.parent-select-option-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.parent-select-option-path {
+  overflow: hidden;
+  color: #63796f;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.parent-select-option-check {
+  color: #205b48;
+  text-align: center;
+}
+
 .reference-editor-field {
   position: relative;
   display: grid;
