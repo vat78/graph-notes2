@@ -124,6 +124,11 @@ function localNow(now: Date, dateOnly = false) {
     : `${local.slice(0, -1)}${offset < 0 ? '-' : '+'}${pad(Math.floor(Math.abs(offset) / 60))}:${pad(Math.abs(offset) % 60)}`;
 }
 
+function hasIsoDateSuffix(title: string) {
+  const match = / (\d{4}-\d{2}-\d{2})$/.exec(title);
+  return match !== null && validDate(match[1]);
+}
+
 function createUuid(): string {
   // getRandomValues is also available on HTTP LAN origins, unlike randomUUID.
   const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -410,11 +415,9 @@ export class LocalNotes {
       if (!['plain', 'markdown', 'html'].includes(input.textFormat))
         fail('Неизвестный формат текста.');
       const noteId = id ?? this.uuid();
-      const title = input.title?.trim();
+      const inputTitle = input.title?.trim();
       if (type.referenceable) {
-        if (!title) fail('Нужен заголовок.');
-        if ((await tx.listNotes()).some((n) => !n.deletedAt && n.id !== id && n.title === title))
-          fail('Заголовок уже занят.');
+        if (!inputTitle) fail('Нужен заголовок.');
       } else if (input.title !== undefined) fail('У этого типа нет заголовка.');
       if (!type.hierarchical && input.parentId !== undefined) fail('У этого типа нет родителя.');
       let parentId = input.parentId ?? null;
@@ -442,6 +445,18 @@ export class LocalNotes {
           if (field.required) fail(`Заполните поле «${field.name}».`);
         } else if (!matches(field, value) || (field.required && value === ''))
           fail(`Неверное значение поля «${field.name}».`);
+      }
+      const completedNow =
+        type.id === TYPE_TASK &&
+        fieldValues['field-closed'] === true &&
+        previous?.fieldValues['field-closed'] !== true;
+      const title =
+        completedNow && inputTitle && !hasIsoDateSuffix(inputTitle)
+          ? `${inputTitle} ${localNow(this.clock(), true)}`
+          : inputTitle;
+      if (type.referenceable) {
+        if ((await tx.listNotes()).some((n) => !n.deletedAt && n.id !== id && n.title === title))
+          fail('Заголовок уже занят.');
       }
       const stamp = await this.stamp(tx, previous);
       const timestamp = input.timestamp ?? previous?.timestamp ?? stamp.createdAt;

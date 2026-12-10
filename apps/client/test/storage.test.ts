@@ -248,6 +248,86 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
         ),
       );
     });
+    it('appends the local ISO date when a task is completed without duplicating it on later edits', async () => {
+      const now = new Date(2026, 11, 9, 0, 30);
+      const clocked = new LocalNotes(
+        store,
+        () => crypto.randomUUID(),
+        () => now,
+      );
+      const open = await clocked.saveNote({
+        typeId: TYPE_TASK,
+        title: 'Позвонить врачу',
+        text: '',
+        textFormat: 'plain',
+      });
+      assert.equal(open.title, 'Позвонить врачу');
+      const closed = await clocked.saveNote(
+        {
+          ...open,
+          title: '  Позвонить врачу  ',
+          fieldValues: { 'field-closed': true },
+        },
+        open.id,
+      );
+      assert.equal(closed.title, 'Позвонить врачу 2026-12-09');
+      const history = (await clocked.snapshot()).notes.filter(
+        (n) => n.typeId === TYPE_TECHNICAL && n.text.includes(`[[${open.id}]]`),
+      );
+      assert.ok(
+        history.some(
+          (n) =>
+            n.text.includes('"Позвонить врачу" → "Позвонить врачу 2026-12-09"') &&
+            n.text.includes('fieldValues: {"field-closed":false} → {"field-closed":true}'),
+        ),
+      );
+
+      const edited = await clocked.saveNote(
+        { ...closed, text: 'Уточнить время приёма' },
+        closed.id,
+      );
+      assert.equal(edited.title, 'Позвонить врачу 2026-12-09');
+      const reopened = await clocked.saveNote(
+        { ...edited, fieldValues: { 'field-closed': false } },
+        edited.id,
+      );
+      assert.equal(reopened.title, 'Позвонить врачу 2026-12-09');
+      const reclosed = await clocked.saveNote(
+        { ...reopened, fieldValues: { 'field-closed': true } },
+        reopened.id,
+      );
+      assert.equal(reclosed.title, 'Позвонить врачу 2026-12-09');
+
+      const sameDay = await clocked.saveNote({
+        typeId: TYPE_TASK,
+        title: 'Позвонить врачу',
+        text: '',
+        textFormat: 'plain',
+      });
+      const beforeConflict = await clocked.snapshot();
+      await assert.rejects(
+        clocked.saveNote({ ...sameDay, fieldValues: { 'field-closed': true } }, sameDay.id),
+        /Заголовок уже занят/,
+      );
+      assert.deepEqual(await clocked.snapshot(), beforeConflict);
+
+      const invalidSuffix = await clocked.saveNote({
+        typeId: TYPE_TASK,
+        title: 'Отчёт 2026-02-30',
+        text: '',
+        textFormat: 'plain',
+        fieldValues: { 'field-closed': true },
+      });
+      assert.equal(invalidSuffix.title, 'Отчёт 2026-02-30 2026-12-09');
+      const plannedSuffix = await clocked.saveNote({
+        typeId: TYPE_TASK,
+        title: 'Встреча 2026-12-10',
+        text: '',
+        textFormat: 'plain',
+        fieldValues: { 'field-closed': true },
+      });
+      assert.equal(plannedSuffix.title, 'Встреча 2026-12-10');
+    });
     it('enforces deletion restrictions and atomically tombstones technical history', async () => {
       const before = await service.snapshot();
       await assert.rejects(service.deleteNote('task-demo'), /входящие ссылки/);
