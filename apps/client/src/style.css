@@ -814,6 +814,21 @@ summary {
   margin: 14px 0;
   overflow-wrap: anywhere;
 }
+.sync-issue-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+.sync-issue-actions button {
+  width: auto;
+  flex: 1 1 220px;
+  margin-top: 0;
+}
+.sync-issue-actions .hint {
+  flex-basis: 100%;
+  margin: 0;
+}
 
 .reference-search {
   position: fixed;

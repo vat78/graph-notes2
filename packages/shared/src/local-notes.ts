@@ -364,29 +364,36 @@ export class LocalNotes {
   }
 
   snapshot() {
-    return this.store.transaction(async (tx) => ({
-      notes: (await tx.listNotes()).filter((n) => !n.deletedAt),
-      types: (await tx.listTypes()).filter((t) => !t.deletedAt),
-      references: (await tx.listReferences()).sort(
-        (a, b) => a.sourceId.localeCompare(b.sourceId) || a.targetId.localeCompare(b.targetId),
-      ),
-      operations: (await tx.listOperations()).sort((a, b) => a.sequence - b.sequence),
-      syncIssues: await Promise.all(
-        (await readSyncIssues(tx)).map(async (issue) => ({
+    return this.store.transaction(async (tx) => {
+      const operations = (await tx.listOperations()).sort((a, b) => a.sequence - b.sequence);
+      const syncIssues = [];
+      for (const issue of await readSyncIssues(tx)) {
+        const problem = await tx.getMeta(
+          `problem:${issue.operation.entity}:${issue.operation.entityId}`,
+        );
+        syncIssues.push({
           ...issue,
           currentLocal:
             issue.operation.entity === 'note'
               ? await tx.getNote(issue.operation.entityId)
               : await tx.getType(issue.operation.entityId),
-          pending: (await tx.listOperations()).some(
-            (op) => op.operationId === issue.operation.operationId,
-          ),
-        })),
-      ),
-      cursor: (await tx.getMeta('syncCursor')) ?? '0',
-      lastSync: await tx.getMeta('lastSync'),
-      deviceId: await tx.getMeta('deviceId'),
-    }));
+          pending: operations.some((op) => op.operationId === issue.operation.operationId),
+          conflicted: !!problem && JSON.parse(problem).status === 'conflict',
+        });
+      }
+      return {
+        notes: (await tx.listNotes()).filter((n) => !n.deletedAt),
+        types: (await tx.listTypes()).filter((t) => !t.deletedAt),
+        references: (await tx.listReferences()).sort(
+          (a, b) => a.sourceId.localeCompare(b.sourceId) || a.targetId.localeCompare(b.targetId),
+        ),
+        operations,
+        syncIssues,
+        cursor: (await tx.getMeta('syncCursor')) ?? '0',
+        lastSync: await tx.getMeta('lastSync'),
+        deviceId: await tx.getMeta('deviceId'),
+      };
+    });
   }
 
   async saveType(input: TypeInput, id?: string): Promise<NoteType> {

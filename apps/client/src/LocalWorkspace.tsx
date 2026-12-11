@@ -12,7 +12,7 @@ import {
 } from '@my-notes/shared/local-notes';
 import type { FieldValue, Note } from '@my-notes/shared/notes';
 import { notesToCsv } from '@my-notes/shared/csv';
-import { SyncClient } from '@my-notes/shared/sync';
+import { resolveSyncConflict, SyncClient, type ConflictResolution } from '@my-notes/shared/sync';
 import { Capacitor } from '@capacitor/core';
 import { httpTransport } from './sync-transport';
 import { downloadNotesCsv } from './export-notes';
@@ -190,6 +190,37 @@ export function LocalWorkspace({
       setBusy(false);
     }
   }
+  async function resolveConflict(id: string, resolution: ConflictResolution) {
+    if (!service || busy || syncing) return;
+    if (
+      resolution === 'server' &&
+      !window.confirm(
+        'Заменить локальную запись серверной? Неотправленные правки этой записи будут убраны из очереди (их снимки останутся в архиве).',
+      )
+    )
+      return;
+    setBusy(true);
+    setError('');
+    setStatus('');
+    try {
+      await resolveSyncConflict(service.store, id, resolution);
+      setData(await service.snapshot());
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+      setBusy(false);
+      return;
+    }
+    setBusy(false);
+    if (navigator.onLine) {
+      await synchronize();
+    } else {
+      setStatus(
+        resolution === 'local'
+          ? 'Локальная копия будет отправлена на сервер при следующем обмене.'
+          : 'Локальная запись заменена серверной версией.',
+      );
+    }
+  }
   const resetNote = () => {
     setEditorVersion((version) => version + 1);
     setEditBase(undefined);
@@ -224,6 +255,12 @@ export function LocalWorkspace({
     onViewChange(note.typeId === TYPE_TASK ? 'tasks' : (directory ?? 'records'));
   }
   const type = data?.types.find((t) => t.id === draft.typeId);
+  // Several pulled server variants can belong to one blocked operation; resolve against the latest.
+  const activeConflicts = new Map<string, string>();
+  for (const issue of data?.syncIssues ?? []) {
+    if (issue.pending && issue.result.status === 'conflict')
+      activeConflicts.set(`${issue.operation.entity}:${issue.operation.entityId}`, issue.id);
+  }
   return (
     <section className="workspace" aria-label="Содержимое раздела">
       {data && <NoteAlarms notes={data.notes} />}
@@ -369,44 +406,104 @@ export function LocalWorkspace({
             <summary>Сбои и конфликты ({data.syncIssues.length})</summary>
             <p className="hint">
               Варианты сохраняются на устройстве без автоматического слияния и очистки. Конфликт или
-              отказ останавливает отправку очереди. Выбор варианта и разрешение конфликтов появятся
-              на этапе 4.
+              отказ останавливает отправку очереди. Для активного конфликта можно оставить локальную
+              копию (она будет отправлена поверх последней серверной ревизии) или заменить локальную
+              запись серверной версией.
             </p>
             {!data.syncIssues.length && <p>Сохранённых конфликтов и отказов нет.</p>}
-            {data.syncIssues.map((issue) => (
-              <article key={issue.id} className="sync-issue">
-                <h3>
-                  {issue.operation.entity === 'note' ? 'Запись' : 'Тип'}: {issue.operation.entityId}
-                </h3>
-                <p>
-                  {issue.result.status === 'conflict'
-                    ? 'Конфликт ревизий'
-                    : `Отказ сервера: ${issue.result.message}`}
-                  {' · '}
-                  {issue.pending ? 'Операция остаётся в очереди' : 'Сохранённый случай'}
-                </p>
-                <h4>Сейчас на устройстве</h4>
-                <p>{issue.currentLocal?.deletedAt ? 'Удалено локально' : 'Локальный вариант'}</p>
-                <pre>{JSON.stringify(issue.currentLocal ?? null, null, 2)}</pre>
-                <h4>Локальный вариант при обнаружении</h4>
-                <pre>{JSON.stringify(issue.local, null, 2)}</pre>
-                <h4>Отправленная операция</h4>
-                <pre>{JSON.stringify(issue.operation, null, 2)}</pre>
-                {issue.result.status === 'conflict' && (
-                  <>
-                    <h4>Сохранённый серверный вариант</h4>
-                    <p>
-                      {issue.result.current === null
-                        ? 'Записи на сервере не было'
-                        : issue.result.current.deletedAt
-                          ? 'Удалено на сервере'
-                          : 'Серверная ревизия'}
+            {data.syncIssues.map((issue) => {
+              const conflictKey = `${issue.operation.entity}:${issue.operation.entityId}`;
+              const resolvable =
+                issue.pending &&
+                issue.result.status === 'conflict' &&
+                activeConflicts.get(conflictKey) === issue.id;
+              const superseded =
+                issue.pending &&
+                issue.result.status === 'conflict' &&
+                activeConflicts.has(conflictKey) &&
+                !resolvable;
+              return (
+                <article key={issue.id} className="sync-issue">
+                  <h3>
+                    {issue.operation.entity === 'note' ? 'Запись' : 'Тип'}:{' '}
+                    {issue.operation.entityId}
+                  </h3>
+                  <p>
+                    {issue.result.status === 'conflict'
+                      ? 'Конфликт ревизий'
+                      : `Отказ сервера: ${issue.result.message}`}
+                    {' · '}
+                    {issue.pending ? 'Операция остаётся в очереди' : 'Сохранённый случай'}
+                  </p>
+                  <h4>Сейчас на устройстве</h4>
+                  <p>{issue.currentLocal?.deletedAt ? 'Удалено локально' : 'Локальный вариант'}</p>
+                  <pre>{JSON.stringify(issue.currentLocal ?? null, null, 2)}</pre>
+                  <h4>Локальный вариант при обнаружении</h4>
+                  <pre>{JSON.stringify(issue.local, null, 2)}</pre>
+                  <h4>Отправленная операция</h4>
+                  <pre>{JSON.stringify(issue.operation, null, 2)}</pre>
+                  {issue.result.status === 'conflict' && (
+                    <>
+                      <h4>Сохранённый серверный вариант</h4>
+                      <p>
+                        {issue.result.current === null
+                          ? 'Записи на сервере не было'
+                          : issue.result.current.deletedAt
+                            ? 'Удалено на сервере'
+                            : 'Серверная ревизия'}
+                      </p>
+                      <pre>{JSON.stringify(issue.result.current, null, 2)}</pre>
+                    </>
+                  )}
+                  {superseded && (
+                    <p className="hint">
+                      Промежуточная серверная версия. Разрешение конфликта доступно в карточке
+                      последней версии этой записи.
                     </p>
-                    <pre>{JSON.stringify(issue.result.current, null, 2)}</pre>
-                  </>
-                )}
-              </article>
-            ))}
+                  )}
+                  {resolvable && issue.result.status === 'conflict' && (
+                    <div className="sync-issue-actions">
+                      <button
+                        type="button"
+                        disabled={busy || syncing}
+                        onClick={() => void resolveConflict(issue.id, 'local')}
+                      >
+                        Предпочесть локальную
+                      </button>
+                      <button
+                        type="button"
+                        className="secondary"
+                        disabled={busy || syncing}
+                        onClick={() => void resolveConflict(issue.id, 'server')}
+                      >
+                        Предпочесть серверную
+                      </button>
+                      <p className="hint">
+                        {issue.result.current?.deletedAt
+                          ? 'На сервере запись удалена: замена серверной версией удалит её и локально, а восстановление поверх удаления сервер отклонит.'
+                          : 'Локальный выбор отправит текущую версию устройства при обмене. Серверный выбор заменит локальную запись и уберёт её неотправленные правки из очереди.'}
+                      </p>
+                    </div>
+                  )}
+                  {issue.pending && issue.result.status === 'rejected' && issue.conflicted && (
+                    <div className="sync-issue-actions">
+                      <button
+                        type="button"
+                        className="secondary"
+                        disabled={busy || syncing}
+                        onClick={() => void resolveConflict(issue.id, 'server')}
+                      >
+                        Предпочесть серверную
+                      </button>
+                      <p className="hint">
+                        Сервер отклонил локальную версию. Можно убрать эту правку из очереди и
+                        заменить локальную запись сохранённой серверной версией.
+                      </p>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
           </details>
           <form
             onSubmit={(event: FormEvent) => {

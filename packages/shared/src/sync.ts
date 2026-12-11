@@ -75,6 +75,132 @@ async function put(
   else await tx.putType(record as NoteType);
 }
 
+export type ConflictResolution = 'local' | 'server';
+
+interface RevisionChain {
+  bases: (string | null)[];
+  revision: string | null;
+  createdAt: string;
+}
+
+async function clearQueuedOperation(tx: LocalTransaction, operationId: string) {
+  await tx.deleteOperation(operationId);
+  await tx.putMeta(`sending:${operationId}`, '');
+  await tx.putMeta(`observed:${operationId}`, '');
+}
+
+function createUuid(): string {
+  // getRandomValues is also available on HTTP LAN origins, unlike randomUUID.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/**
+ * Resolves an active conflict locally:
+ * - 'local' rebases the entity's pending queue onto the newest known server revision.
+ * - 'server' drops the entity's pending operations and replaces the local record.
+ */
+export async function resolveSyncConflict(
+  store: LocalStore,
+  id: string,
+  resolution: ConflictResolution,
+): Promise<void> {
+  await store.transaction(async (tx) => {
+    const issues = await readSyncIssues(tx);
+    const issue = issues.find((item) => item.id === id);
+    if (!issue) throw new Error('Конфликт не найден.');
+    if (issue.result.status !== 'conflict' && resolution !== 'server')
+      throw new Error('Этот случай не является конфликтом версий.');
+    const { entity, entityId, operationId } = issue.operation;
+    const entityKey = key(entity, entityId);
+    const pending = (await tx.listOperations())
+      .filter((op) => sameEntity(op, entity, entityId))
+      .sort((a, b) => a.sequence - b.sequence);
+    if (!pending.some((op) => op.operationId === operationId))
+      throw new Error('Этот конфликт уже разрешён.');
+    const problem = await tx.getMeta(`problem:${entityKey}`);
+    const latest = problem ? (JSON.parse(problem) as SyncIssue['result']) : issue.result;
+    const server =
+      latest.status === 'conflict'
+        ? latest.current
+        : issue.result.status === 'conflict'
+          ? issue.result.current
+          : null;
+    if (resolution === 'server') {
+      if (!server)
+        throw new Error(
+          issue.result.status === 'conflict'
+            ? 'На сервере нет этой записи. Выберите локальную копию.'
+            : 'Для этого отказа нет сохранённой серверной версии.',
+        );
+      // Discarded local edits/deletions also queued technical history entries and tombstones.
+      const localEdits = new Set(
+        pending
+          .filter((op) => op.record.deletedAt === null)
+          .map((op) => `${op.record.deviceId}:${op.record.updatedAt}`),
+      );
+      const cascadedDeletions = new Set(
+        pending
+          .filter((op) => op.record.deletedAt !== null)
+          .map((op) => `${op.record.deviceId}:${op.record.deletedAt}`),
+      );
+      for (const op of pending) await clearQueuedOperation(tx, op.operationId);
+      if (entity === 'note' && (localEdits.size || cascadedDeletions.size)) {
+        const now = new Date().toISOString();
+        for (const op of await tx.listOperations()) {
+          const record = op.record as Note;
+          if (op.entity !== 'note' || record.typeId !== 'type-technical') continue;
+          if (record.deletedAt && cascadedDeletions.has(`${record.deviceId}:${record.deletedAt}`)) {
+            await clearQueuedOperation(tx, op.operationId);
+            const technical = await tx.getNote(op.entityId);
+            if (technical?.deletedAt) await tx.putNote({ ...technical, deletedAt: null });
+          } else if (
+            !record.deletedAt &&
+            record.revisionId === null &&
+            localEdits.has(`${record.deviceId}:${record.createdAt}`) &&
+            record.text.includes(`[[${entityId}]]`)
+          ) {
+            await clearQueuedOperation(tx, op.operationId);
+            await tx.putNote({ ...record, deletedAt: now, updatedAt: now });
+          }
+        }
+      }
+      await tx.putMeta(`problem:${entityKey}`, '');
+      await tx.putMeta(`chain:${entityKey}`, '');
+      await put(tx, entity, structuredClone(server));
+      return;
+    }
+
+    const current = entity === 'note' ? await tx.getNote(entityId) : await tx.getType(entityId);
+    const priorChain = await tx.getMeta(`chain:${entityKey}`);
+    const chain = priorChain ? (JSON.parse(priorChain) as RevisionChain) : undefined;
+    const revisionId = server?.revisionId ?? null;
+    const createdAt =
+      server?.createdAt ?? current?.createdAt ?? chain?.createdAt ?? pending[0].record.createdAt;
+    const bases = [
+      ...new Set([...(chain?.bases ?? []), ...pending.map((op) => op.baseRevisionId), revisionId]),
+    ];
+    const nextChain: RevisionChain = { bases, revision: revisionId, createdAt };
+    await tx.putMeta(`chain:${entityKey}`, JSON.stringify(nextChain));
+    // The server stores receipts by operationId, so the rejected request needs a fresh ID.
+    const blocked = pending.find((op) => op.operationId === operationId)!;
+    await clearQueuedOperation(tx, operationId);
+    await tx.addOperation({
+      ...blocked,
+      operationId: createUuid(),
+      baseRevisionId: revisionId,
+      record: { ...blocked.record, createdAt, revisionId },
+    });
+    for (const op of pending) {
+      if (op.operationId !== operationId) await tx.putMeta(`sending:${op.operationId}`, '');
+    }
+    if (current) await put(tx, entity, { ...current, createdAt, revisionId });
+  });
+}
+
 // Default type additions can also be created by a data migration later in the queue.
 // Later edits and custom records always go through the normal revision check.
 function equivalentSeed(op: ChangeOperation, change: ServerChange) {
