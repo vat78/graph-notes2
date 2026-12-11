@@ -164,6 +164,10 @@ main.app-shell {
   line-height: 1.5;
   color: #63796f;
 }
+.task-detail-parent {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .task-icon-button {
   display: grid;
   place-items: center;

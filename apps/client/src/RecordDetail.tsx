@@ -18,6 +18,7 @@ import { NoteTimeFields } from './NoteTimeFields';
 import { noteTimeLabel, type NotePeriod } from './note-time';
 import { NoteEditDialog } from './NoteEditDialog';
 import { ParentSelect } from './ParentSelect';
+import { parentNote, parentPath } from './parent-options';
 
 function messageInk(color: string) {
   const rgb = [1, 3, 5].map((start) => Number.parseInt(color.slice(start, start + 2), 16) / 255);
@@ -111,6 +112,8 @@ export function RecordDetail({
   const author = notes.find(
     (note) => note.id === record.authorId && note.typeId === TYPE_USER && !note.deletedAt,
   );
+  const parent = parentNote(notes, record);
+  const parentType = parent ? types.find((type) => type.id === parent.typeId) : undefined;
   async function updateRecord(values: {
     title: string;
     description: string;
@@ -203,6 +206,24 @@ export function RecordDetail({
             <h2>{record.title}</h2>
           </div>
           <div className="task-detail-meta">
+            {parent && (
+              <span className="task-detail-parent">
+                Родитель:{' '}
+                <a
+                  className="note-reference"
+                  href={`#note-${parent.id}`}
+                  title={parentPath(notes, parent)}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    onOpenReference(parent);
+                  }}
+                >
+                  {parentType?.icon && <span aria-hidden="true">{parentType.icon}</span>}
+                  {parentType?.icon ? '\u00a0' : null}
+                  {parent.title ?? 'Без названия'}
+                </a>
+              </span>
+            )}
             <span>Автор: {author?.title ?? 'Недоступный автор'}</span>
             {isTask && (
               <span>

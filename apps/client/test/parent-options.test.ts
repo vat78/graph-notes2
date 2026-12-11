@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Note } from '@my-notes/shared/notes';
-import { excludedParentIds, parentOptions, parentPath } from '../src/parent-options.ts';
+import { excludedParentIds, parentNote, parentOptions, parentPath } from '../src/parent-options.ts';
 
 function record(id: string, title: string, extra: Partial<Note> = {}): Note {
   return {
@@ -118,6 +118,23 @@ test('parentPath builds the full path and stops at deleted, missing or cyclic an
   assert.equal(parentPath(notes, notes[5]), 'Под удалённым');
   assert.equal(parentPath(notes, notes[7]), 'Смешанный');
   assert.equal(parentPath(notes, notes[8]), 'Б / А');
+});
+
+test('parentNote returns the existing non-deleted parent even when it is closed', () => {
+  const notes = [
+    record('root', 'Проект', { fieldValues: { 'field-closed': true } }),
+    record('child', 'Задача', { parentId: 'root' }),
+    record('tag-root', 'Тег', { typeId: 'type-tag' }),
+    record('tag-child', 'Вложенный тег', { typeId: 'type-tag', parentId: 'tag-root' }),
+    record('deleted-parent', 'Удалённый', { deletedAt: '2026-12-08T01:00:00Z' }),
+    record('orphan', 'Сирота', { parentId: 'deleted-parent' }),
+    record('missing-child', 'Без родителя в снимке', { parentId: 'missing' }),
+  ];
+  assert.equal(parentNote(notes, notes[0]), undefined);
+  assert.equal(parentNote(notes, notes[1])?.id, 'root');
+  assert.equal(parentNote(notes, notes[3])?.id, 'tag-root');
+  assert.equal(parentNote(notes, notes[5]), undefined);
+  assert.equal(parentNote(notes, notes[6]), undefined);
 });
 
 test('parentOptions keeps DFS order with Russian numeric collation and filters by trimmed query', () => {

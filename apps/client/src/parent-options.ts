@@ -48,6 +48,11 @@ function buildPath(byId: ReadonlyMap<string, Note>, note: Note): string {
   return titles.join(' / ');
 }
 
+export function parentNote(notes: readonly Note[], note: Note): Note | undefined {
+  if (!note.parentId) return undefined;
+  return notes.find((item) => item.id === note.parentId && !item.deletedAt);
+}
+
 export function parentPath(notes: readonly Note[], note: Note): string {
   const byId = new Map<string, Note>();
   for (const item of notes) {
