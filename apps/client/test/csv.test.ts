@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Note, NoteType } from '@my-notes/shared/notes';
-import { notesToCsv } from '@my-notes/shared/csv';
+import { csvToNotes, notesToCsv } from '@my-notes/shared/csv';
 
 function type(id: string, name: string, fields: NoteType['fields'] = []): NoteType {
   return {
@@ -173,5 +173,100 @@ describe('notesToCsv', () => {
       lines[3],
       'n3;unknown-type;;;;plain;2026-12-05T10:00:00Z;;user-1;;2026-12-05T10:00:00Z;2026-12-05T10:00:00Z;user-1;device-1;;;;;',
     );
+  });
+});
+
+describe('csvToNotes', () => {
+  it('round-trips notesToCsv with typed fields, links, multiline text and resets revisionId', () => {
+    const types = [
+      type('type-note', 'Note'),
+      {
+        ...type('type-task', 'task', [
+          { id: 'f-num', name: 'Число', valueType: 'number', required: false },
+          { id: 'f-bool', name: 'Флаг', valueType: 'boolean', required: true },
+          { id: 'f-date', name: 'Дата', valueType: 'date', required: false },
+          { id: 'f-dt', name: 'Время', valueType: 'datetime', required: false },
+        ]),
+        referenceable: true,
+        hierarchical: true,
+      },
+    ];
+    const notes = [
+      note('task-1', {
+        typeId: 'type-task',
+        title: 'Задача; "1"',
+        parentId: null,
+        revisionId: 'rev-42',
+        fieldValues: {
+          'f-num': -2.5,
+          'f-bool': false,
+          'f-date': '2026-12-10',
+          'f-dt': '2026-12-10T15:00:00+03:00',
+        },
+      }),
+      note('note-1', {
+        text: 'Строка 1\r\nСтрока 2 с [[task-1]]; "цитата"',
+        startedAt: '2026-12-05T09:00:00Z',
+      }),
+    ];
+    assert.deepEqual(csvToNotes(notesToCsv(notes, types), types), [
+      { ...notes[1], revisionId: null },
+      { ...notes[0], revisionId: null },
+    ]);
+  });
+
+  it('maps columns by header name and accepts LF line endings without BOM', () => {
+    const types = [type('type-note', 'Note')];
+    const csv = [
+      'text;id;typeId;textFormat;timestamp;authorId;createdAt;updatedAt',
+      'Привет;note-1;type-note;markdown;2026-12-05T10:00:00Z;user-1;2026-12-01T08:00:00Z;',
+      '',
+    ].join('\n');
+    assert.deepEqual(csvToNotes(csv, types), [
+      {
+        id: 'note-1',
+        typeId: 'type-note',
+        text: 'Привет',
+        textFormat: 'markdown',
+        timestamp: '2026-12-05T10:00:00Z',
+        authorId: 'user-1',
+        fieldValues: {},
+        createdAt: '2026-12-01T08:00:00Z',
+        updatedAt: '2026-12-01T08:00:00Z',
+        updatedById: '',
+        deviceId: '',
+        revisionId: null,
+        deletedAt: null,
+      },
+    ]);
+  });
+
+  it('rejects unknown types, invalid field values and malformed CSV with row numbers', () => {
+    const types = [
+      type('type-note', 'Note', [
+        { id: 'f-bool', name: 'Флаг', valueType: 'boolean', required: false },
+      ]),
+    ];
+    const header =
+      'id;typeId;text;textFormat;timestamp;authorId;createdAt;Флаг [f-bool];Число [f-num]';
+    const row = 'n1;type-note;;plain;2026-12-05T10:00:00Z;user-1;2026-12-01T08:00:00Z';
+    assert.throws(
+      () => csvToNotes(`${header}\r\n${row};true;123\r\n`, types),
+      /Строка 2 \(n1\): поле «f-num» не определено/,
+    );
+    assert.throws(
+      () => csvToNotes(`${header}\r\n${row};да;\r\n`, types),
+      /Строка 2: поле «Флаг» должно быть true или false/,
+    );
+    assert.throws(
+      () =>
+        csvToNotes(
+          'id;typeId;text;textFormat;timestamp;authorId;createdAt\r\nn1;custom;;plain;2026-12-05T10:00:00Z;user-1;2026-12-01T08:00:00Z\r\n',
+          types,
+        ),
+      /Строка 2 \(n1\): тип «custom» не найден локально/,
+    );
+    assert.throws(() => csvToNotes(`${header}\r\n"n1;type-note`, types), /незакрытая кавычка/);
+    assert.throws(() => csvToNotes('id;typeId\r\n', types), /отсутствует колонка «text»/);
   });
 });

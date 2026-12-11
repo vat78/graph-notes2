@@ -1,4 +1,4 @@
-import type { FieldValue, Note, NoteType } from './notes.js';
+import type { FieldDefinition, FieldValue, Note, NoteType } from './notes.js';
 
 const BASE_COLUMNS = [
   'id',
@@ -17,6 +17,16 @@ const BASE_COLUMNS = [
   'deviceId',
   'revisionId',
   'deletedAt',
+] as const;
+
+const REQUIRED_COLUMNS = [
+  'id',
+  'typeId',
+  'text',
+  'textFormat',
+  'timestamp',
+  'authorId',
+  'createdAt',
 ] as const;
 
 function escapeCell(value: string): string {
@@ -79,4 +89,173 @@ export function notesToCsv(notes: Note[], types: NoteType[]): string {
     ),
   ];
   return `\uFEFF${lines.join('\r\n')}\r\n`;
+}
+
+interface CsvRow {
+  line: number;
+  cells: string[];
+}
+
+function parseCsvRows(input: string): CsvRow[] {
+  const text = input.startsWith('\uFEFF') ? input.slice(1) : input;
+  const rows: CsvRow[] = [];
+  let cells: string[] = [];
+  let cell = '';
+  let inQuotes = false;
+  let quoted = false;
+  let line = 1;
+  let startLine = 1;
+  let i = 0;
+  const endRow = () => {
+    if (cell !== '' || quoted || cells.length > 0) {
+      cells.push(cell);
+      rows.push({ line: startLine, cells });
+    }
+    cells = [];
+    cell = '';
+    quoted = false;
+  };
+  while (i < text.length) {
+    const char = text[i];
+    if (inQuotes) {
+      if (char === '"') {
+        if (text[i + 1] === '"') {
+          cell += '"';
+          i += 2;
+          continue;
+        }
+        inQuotes = false;
+        i++;
+        continue;
+      }
+      if (char === '\n') line++;
+      else if (char === '\r' && text[i + 1] !== '\n') line++;
+      cell += char;
+      i++;
+      continue;
+    }
+    if (char === '"' && cell === '' && !quoted) {
+      inQuotes = true;
+      quoted = true;
+      i++;
+      continue;
+    }
+    if (char === ';') {
+      cells.push(cell);
+      cell = '';
+      quoted = false;
+      i++;
+      continue;
+    }
+    if (char === '\r' || char === '\n') {
+      if (char === '\r' && text[i + 1] === '\n') i++;
+      i++;
+      endRow();
+      line++;
+      startLine = line;
+      continue;
+    }
+    cell += char;
+    i++;
+  }
+  if (inQuotes) throw new Error(`Строка ${startLine}: незакрытая кавычка в CSV-файле.`);
+  endRow();
+  return rows;
+}
+
+function extraFieldId(header: string): string | undefined {
+  if ((BASE_COLUMNS as readonly string[]).includes(header)) return undefined;
+  const match = /^(.*)\[([^\]]+)\]$/.exec(header);
+  if (!match) throw new Error(`Неизвестная колонка CSV: «${header}».`);
+  return match[2];
+}
+
+function parseFieldCell(raw: string, field: FieldDefinition, line: number): FieldValue {
+  if (field.valueType === 'boolean') {
+    if (raw === 'true') return true;
+    if (raw === 'false') return false;
+    throw new Error(`Строка ${line}: поле «${field.name}» должно быть true или false.`);
+  }
+  if (field.valueType === 'number') {
+    const value = Number(raw.trim());
+    if (raw.trim() === '' || !Number.isFinite(value))
+      throw new Error(`Строка ${line}: поле «${field.name}» должно быть числом.`);
+    return value;
+  }
+  return raw;
+}
+
+/**
+ * Parses the notesToCsv format back into notes, resolving extra field types via `types`.
+ * Column order comes from the header. `revisionId` is intentionally ignored: only the server
+ * assigns revisions, so imported notes must sync with `baseRevisionId` null or their local one.
+ */
+export function csvToNotes(csv: string, types: NoteType[]): Note[] {
+  const rows = parseCsvRows(csv);
+  if (!rows.length) return [];
+  const headers = rows[0].cells;
+  if (new Set(headers).size !== headers.length)
+    throw new Error('В заголовке CSV есть повторяющиеся колонки.');
+  for (const column of REQUIRED_COLUMNS) {
+    if (!headers.includes(column)) throw new Error(`В CSV-файле отсутствует колонка «${column}».`);
+  }
+  const columnIndex = new Map(headers.map((header, index) => [header, index]));
+  const cellAt = (cells: string[], name: string) => {
+    const index = columnIndex.get(name);
+    return index === undefined ? '' : (cells[index] ?? '');
+  };
+  const extraColumns = headers
+    .map((header, index) => ({ index, fieldId: extraFieldId(header) }))
+    .filter((column): column is { index: number; fieldId: string } => column.fieldId !== undefined);
+  const typesById = new Map(types.map((type) => [type.id, type]));
+  return rows.slice(1).map(({ line, cells }) => {
+    if (cells.length > headers.length)
+      throw new Error(`Строка ${line}: количество колонок не совпадает с заголовком.`);
+    const id = cellAt(cells, 'id').trim();
+    if (!id) throw new Error(`Строка ${line}: пустой id записи.`);
+    const typeId = cellAt(cells, 'typeId').trim();
+    const type = typesById.get(typeId);
+    if (!type || type.deletedAt)
+      throw new Error(
+        `Строка ${line} (${id}): тип «${typeId}» не найден локально. Сначала синхронизируйте типы с сервера.`,
+      );
+    const textFormat = cellAt(cells, 'textFormat').trim();
+    if (!['plain', 'markdown', 'html'].includes(textFormat))
+      throw new Error(`Строка ${line} (${id}): неизвестный формат текста «${textFormat}».`);
+    if (cellAt(cells, 'deletedAt').trim())
+      throw new Error(`Строка ${line} (${id}): импорт удалённых записей не поддерживается.`);
+    const title = cellAt(cells, 'title').trim();
+    const startedAt = cellAt(cells, 'startedAt').trim();
+    const parentId = cellAt(cells, 'parentId').trim();
+    const createdAt = cellAt(cells, 'createdAt').trim();
+    const fieldValues: Record<string, FieldValue> = {};
+    for (const { index, fieldId } of extraColumns) {
+      const raw = cells[index] ?? '';
+      if (raw === '') continue;
+      const field = type.fields.find((candidate) => candidate.id === fieldId);
+      if (!field)
+        throw new Error(
+          `Строка ${line} (${id}): поле «${fieldId}» не определено у типа «${type.name}».`,
+        );
+      fieldValues[fieldId] = parseFieldCell(raw, field, line);
+    }
+    return {
+      id,
+      typeId,
+      text: cellAt(cells, 'text'),
+      textFormat: textFormat as Note['textFormat'],
+      timestamp: cellAt(cells, 'timestamp').trim(),
+      ...(startedAt ? { startedAt } : {}),
+      authorId: cellAt(cells, 'authorId').trim(),
+      ...(title ? { title } : {}),
+      ...(parentId ? { parentId } : type.hierarchical ? { parentId: null } : {}),
+      fieldValues,
+      createdAt,
+      updatedAt: cellAt(cells, 'updatedAt').trim() || createdAt,
+      updatedById: cellAt(cells, 'updatedById').trim(),
+      deviceId: cellAt(cells, 'deviceId').trim(),
+      revisionId: null,
+      deletedAt: null,
+    };
+  });
 }

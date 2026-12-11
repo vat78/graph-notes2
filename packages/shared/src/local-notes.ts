@@ -10,6 +10,7 @@ import type {
 } from './notes.js';
 import { readSyncIssues } from './sync.js';
 import { parseReferences } from './references.js';
+import { csvToNotes } from './csv.js';
 
 export const TYPE_NOTE = 'type-note';
 export const TYPE_USER = 'type-user';
@@ -22,6 +23,11 @@ export type TypeInput = Pick<
   NoteType,
   'name' | 'color' | 'icon' | 'referenceable' | 'hierarchical' | 'searchSymbol' | 'fields'
 >;
+export interface CsvImportResult {
+  added: number;
+  updated: number;
+  unchanged: number;
+}
 
 const additionalTypes: (TypeInput & { id: string; sinceVersion: number })[] = [
   {
@@ -84,6 +90,45 @@ function noteSnapshot(note: Note | undefined) {
       .filter(([, value]) => value !== undefined)
       .sort(byKey),
   );
+}
+
+function sameNoteContent(a: Note, b: Note): boolean {
+  const byKey = ([a]: [string, unknown], [b]: [string, unknown]) => a.localeCompare(b);
+  const content = (note: Note) =>
+    JSON.stringify(
+      Object.entries({
+        typeId: note.typeId,
+        title: note.title ?? null,
+        text: note.text,
+        textFormat: note.textFormat,
+        timestamp: note.timestamp,
+        startedAt: note.startedAt ?? null,
+        authorId: note.authorId,
+        parentId: note.parentId ?? null,
+        fieldValues: Object.entries(note.fieldValues).sort(byKey),
+      }).sort(byKey),
+    );
+  return content(a) === content(b);
+}
+
+// CSV rows are sorted by createdAt, so a child or authored note can precede its parent/author.
+function orderForImport(imported: Note[]): Note[] {
+  const pending = new Map(imported.map((note) => [note.id, note]));
+  const visiting = new Set<string>();
+  const ordered: Note[] = [];
+  const visit = (note: Note) => {
+    if (!pending.has(note.id) || visiting.has(note.id)) return;
+    visiting.add(note.id);
+    for (const depId of [note.authorId, note.parentId ?? '']) {
+      const dependency = depId ? pending.get(depId) : undefined;
+      if (dependency) visit(dependency);
+    }
+    visiting.delete(note.id);
+    pending.delete(note.id);
+    ordered.push(note);
+  };
+  for (const note of imported) visit(note);
+  return ordered;
 }
 function validDate(value: string) {
   return (
@@ -562,6 +607,118 @@ export class LocalNotes {
       await tx.putNote(note);
       await this.queue(tx, 'note', note);
       return note;
+    });
+  }
+
+  /**
+   * Imports a notesToCsv file in one transaction. New records get `revisionId = null` and
+   * `baseRevisionId = null`; existing records keep their local `revisionId` and `createdAt`.
+   * Unchanged records are skipped so re-importing an export does not touch the sync queue.
+   */
+  async importCsv(csv: string): Promise<CsvImportResult> {
+    return this.store.transaction(async (tx) => {
+      const types = await tx.listTypes();
+      const imported = csvToNotes(csv, types);
+      if (!imported.length) fail('В CSV-файле нет записей для импорта.');
+      const deviceId = (await tx.getMeta('deviceId')) ?? fail('Хранилище не инициализировано.');
+      const now = this.clock().toISOString();
+      const existing = await tx.listNotes();
+      const previousById = new Map(existing.map((note) => [note.id, note]));
+      const byId = new Map(previousById);
+      const typesById = new Map(types.map((type) => [type.id, type]));
+      const seenIds = new Set<string>();
+      for (const note of imported) {
+        if (seenIds.has(note.id)) fail(`Повторяющийся ID записи в CSV: ${note.id}.`);
+        seenIds.add(note.id);
+        if (previousById.get(note.id)?.deletedAt)
+          fail(
+            `Запись ${note.id} удалена локально; восстановление через импорт не поддерживается.`,
+          );
+        const type = typesById.get(note.typeId)!;
+        if (!validTime(note.timestamp)) fail(`Неверное время записи ${note.id}.`);
+        if (
+          note.startedAt !== undefined &&
+          (!validTime(note.startedAt) || Date.parse(note.startedAt) > Date.parse(note.timestamp))
+        )
+          fail(`Неверный интервал заметки ${note.id}.`);
+        if (
+          !Number.isFinite(Date.parse(note.createdAt)) ||
+          !Number.isFinite(Date.parse(note.updatedAt))
+        )
+          fail(`Неверные даты создания или изменения записи ${note.id}.`);
+        if (type.referenceable) {
+          if (!note.title) fail(`У записи ${note.id} должен быть заголовок.`);
+        } else if (note.title !== undefined) {
+          fail(`У типа «${type.name}» нет заголовка (запись ${note.id}).`);
+        }
+        if (!type.hierarchical && note.parentId !== undefined)
+          fail(`Тип «${type.name}» не поддерживает родителя (запись ${note.id}).`);
+        if (Object.keys(note.fieldValues).some((key) => !type.fields.some((f) => f.id === key)))
+          fail(`Неизвестное дополнительное поле у записи ${note.id}.`);
+        for (const field of type.fields) {
+          const value = note.fieldValues[field.id];
+          if (value === undefined) {
+            if (field.required) fail(`Заполните поле «${field.name}» у записи ${note.id}.`);
+          } else if (!matches(field, value) || (field.required && value === '')) {
+            fail(`Неверное значение поля «${field.name}» у записи ${note.id}.`);
+          }
+        }
+        byId.set(note.id, note);
+      }
+      const titles = new Set<string>();
+      for (const note of byId.values()) {
+        if (note.deletedAt || !note.title) continue;
+        if (titles.has(note.title)) fail(`Заголовок уже занят: ${note.title}.`);
+        titles.add(note.title);
+      }
+      for (const note of imported) {
+        const author = byId.get(note.authorId);
+        if (
+          !(note.id === DEMO_USER && note.typeId === TYPE_USER) &&
+          (!author || author.deletedAt || author.typeId !== TYPE_USER)
+        )
+          fail(`Автор ${note.authorId} записи ${note.id} недоступен.`);
+        const seen = new Set([note.id]);
+        let parentId = note.parentId ?? null;
+        while (parentId) {
+          if (seen.has(parentId)) fail(`Цикл в дереве запрещён (запись ${note.id}).`);
+          seen.add(parentId);
+          const parent = byId.get(parentId);
+          if (!parent || parent.deletedAt || parent.typeId !== note.typeId)
+            fail(`Родитель ${parentId} записи ${note.id} должен существовать и иметь тот же тип.`);
+          parentId = parent!.parentId ?? null;
+        }
+      }
+      const result: CsvImportResult = { added: 0, updated: 0, unchanged: 0 };
+      for (const candidate of orderForImport(imported)) {
+        const previous = previousById.get(candidate.id);
+        if (previous && sameNoteContent(previous, candidate)) {
+          result.unchanged++;
+          continue;
+        }
+        const note: Note = previous
+          ? {
+              ...candidate,
+              createdAt: previous.createdAt,
+              updatedAt: now,
+              updatedById: DEMO_USER,
+              deviceId,
+              revisionId: previous.revisionId,
+              deletedAt: null,
+            }
+          : {
+              ...candidate,
+              updatedById: candidate.updatedById || DEMO_USER,
+              deviceId: candidate.deviceId || deviceId,
+              revisionId: null,
+              deletedAt: null,
+            };
+        await tx.putNote(note);
+        await this.queue(tx, 'note', note);
+        if (previous) result.updated++;
+        else result.added++;
+      }
+      return result;
     });
   }
 

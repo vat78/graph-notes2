@@ -6,6 +6,7 @@ import {
   TYPE_TECHNICAL,
   LocalNotes,
   defaultNoteStart,
+  type CsvImportResult,
   type NoteInput,
   type TypeInput,
 } from '@my-notes/shared/local-notes';
@@ -62,6 +63,8 @@ export function LocalWorkspace({
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [exportMessage, setExportMessage] = useState('');
+  const [importSummary, setImportSummary] = useState<CsvImportResult>();
+  const importInput = useRef<HTMLInputElement>(null);
   const syncRunning = useRef(false);
   const [editBase, setEditBase] = useState<Note>();
   const editing = editBase?.id;
@@ -167,6 +170,24 @@ export function LocalWorkspace({
       setExportMessage(
         `Не удалось экспортировать CSV: ${reason instanceof Error ? reason.message : String(reason)}`,
       );
+    }
+  }
+  async function importCsv(file: File) {
+    if (!service || busy || syncing) return;
+    setBusy(true);
+    setError('');
+    setStatus('');
+    setImportSummary(undefined);
+    try {
+      const result = await service.importCsv(await file.text());
+      setData(await service.snapshot());
+      setImportSummary(result);
+    } catch (reason) {
+      setError(
+        `Не удалось импортировать CSV: ${reason instanceof Error ? reason.message : String(reason)}`,
+      );
+    } finally {
+      setBusy(false);
     }
   }
   const resetNote = () => {
@@ -306,6 +327,41 @@ export function LocalWorkspace({
             {exportMessage && (
               <p>
                 <output aria-live="polite">{exportMessage}</output>
+              </p>
+            )}
+          </div>
+          <div>
+            <input
+              ref={importInput}
+              type="file"
+              accept=".csv,text/csv"
+              aria-label="Файл CSV для импорта"
+              hidden
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                if (file) void importCsv(file);
+              }}
+            />
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy || syncing || Capacitor.getPlatform() === 'android'}
+              onClick={() => importInput.current?.click()}
+            >
+              Импортировать из CSV
+            </button>
+            <p className="hint">
+              {Capacitor.getPlatform() === 'android'
+                ? 'Импорт CSV пока доступен только в браузере.'
+                : 'Файл того же формата: новые записи создаются с revisionId = null, у существующих сохраняются локальные revisionId и createdAt. Неизвестные типы сначала синхронизируйте с сервером.'}
+            </p>
+            {importSummary && (
+              <p>
+                <output aria-live="polite">
+                  Импортировано: добавлено {importSummary.added}, обновлено {importSummary.updated},
+                  без изменений {importSummary.unchanged}.
+                </output>
               </p>
             )}
           </div>
