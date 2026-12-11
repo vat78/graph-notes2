@@ -10,8 +10,11 @@ import {
   type TypeInput,
 } from '@my-notes/shared/local-notes';
 import type { FieldValue, Note } from '@my-notes/shared/notes';
+import { notesToCsv } from '@my-notes/shared/csv';
 import { SyncClient } from '@my-notes/shared/sync';
+import { Capacitor } from '@capacitor/core';
 import { httpTransport } from './sync-transport';
+import { downloadNotesCsv } from './export-notes';
 import { openLocalNotes } from './storage/open';
 import { compareNotesNewestFirst } from './note-order';
 import { ReferenceEditor } from './ReferenceEditor';
@@ -58,6 +61,7 @@ export function LocalWorkspace({
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [exportMessage, setExportMessage] = useState('');
   const syncRunning = useRef(false);
   const [editBase, setEditBase] = useState<Note>();
   const editing = editBase?.id;
@@ -152,6 +156,17 @@ export function LocalWorkspace({
       setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
       setBusy(false);
+    }
+  }
+  function exportCsv() {
+    if (!data || busy || syncing) return;
+    try {
+      downloadNotesCsv(notesToCsv(data.notes, data.types));
+      setExportMessage(`Экспортировано записей: ${data.notes.length}.`);
+    } catch (reason) {
+      setExportMessage(
+        `Не удалось экспортировать CSV: ${reason instanceof Error ? reason.message : String(reason)}`,
+      );
     }
   }
   const resetNote = () => {
@@ -274,6 +289,26 @@ export function LocalWorkspace({
             {data.lastSync ? new Date(data.lastSync).toLocaleString() : 'ещё не выполнялся'} ·
             Позиция: {data.cursor}
           </p>
+          <div>
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy || syncing || Capacitor.getPlatform() === 'android'}
+              onClick={exportCsv}
+            >
+              Экспортировать в CSV
+            </button>
+            <p className="hint">
+              {Capacitor.getPlatform() === 'android'
+                ? 'Экспорт CSV пока доступен только в браузере.'
+                : 'Все записи всех типов со всеми полями, включая ID и ссылки [[id]] для восстановления связей.'}
+            </p>
+            {exportMessage && (
+              <p>
+                <output aria-live="polite">{exportMessage}</output>
+              </p>
+            )}
+          </div>
           <details>
             <summary>Сбои и конфликты ({data.syncIssues.length})</summary>
             <p className="hint">

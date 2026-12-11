@@ -23,6 +23,10 @@
     "./sync": {
       "types": "./src/sync.ts",
       "default": "./dist/sync.js"
+    },
+    "./csv": {
+      "types": "./src/csv.ts",
+      "default": "./dist/csv.js"
     }
   },
   "scripts": {
