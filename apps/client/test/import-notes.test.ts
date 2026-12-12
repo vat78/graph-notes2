@@ -1,9 +1,15 @@
 import { it } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEMO_USER, TYPE_NOTE, TYPE_TASK } from '@my-notes/shared/local-notes';
+import {
+  DEMO_USER,
+  TYPE_NOTE,
+  TYPE_TASK,
+  TYPE_TECHNICAL,
+  TYPE_USER,
+} from '@my-notes/shared/local-notes';
 import type { Note } from '@my-notes/shared/notes';
 import { notesToCsv } from '@my-notes/shared/csv';
-import { SyncClient } from '@my-notes/shared/sync';
+import { SyncClient, type SyncTransport } from '@my-notes/shared/sync';
 import { ServerModel, syncFixture } from './sync-fixture.ts';
 
 function csvNote(id: string, extra: Partial<Note> = {}): Note {
@@ -26,6 +32,126 @@ function csvNote(id: string, extra: Partial<Note> = {}): Note {
 }
 
 for (const kind of ['IndexedDB', 'SQLite'] as const) {
+  it(`${kind}: rejects CSV changes to immutable fields atomically before and after sync`, async () => {
+    const fixture = await syncFixture(kind);
+    try {
+      let service = await fixture.open(0);
+      const otherAuthor = await service.saveNote({
+        typeId: TYPE_USER,
+        title: 'Другой автор',
+        text: '',
+        textFormat: 'plain',
+      });
+      const note = await service.saveNote({
+        typeId: TYPE_NOTE,
+        text: 'Исходная',
+        textFormat: 'plain',
+      });
+      for (const synced of [false, true]) {
+        if (synced) await new SyncClient(service.store, fixture.server).run();
+        const before = await service.snapshot();
+        const current = before.notes.find((item) => item.id === note.id)!;
+        for (const changed of [
+          { ...current, authorId: otherAuthor.id },
+          { ...current, typeId: TYPE_TECHNICAL },
+        ]) {
+          await assert.rejects(
+            service.importCsv(notesToCsv([csvNote('new-before-invalid'), changed], before.types)),
+            /Тип и автор .* неизменны/,
+          );
+          assert.deepEqual(await service.snapshot(), before);
+          service = await fixture.open(0);
+          assert.deepEqual(await service.snapshot(), before);
+        }
+      }
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it(`${kind}: frees titles before assigning them and rejects cyclic renames without changing the queue`, async () => {
+    const fixture = await syncFixture(kind);
+    const transport: SyncTransport = {
+      pull: (cursor) => fixture.server.pull(cursor),
+      push: async (op) => {
+        const current = new Map(
+          fixture.server.changes
+            .filter((change) => change.entity === 'note')
+            .map((change) => [change.record.id, change.record as Note]),
+        );
+        const note = op.record as Note;
+        if (
+          op.entity === 'note' &&
+          note.title &&
+          [...current.values()].some(
+            (other) => !other.deletedAt && other.id !== note.id && other.title === note.title,
+          )
+        )
+          return { status: 'rejected', message: 'Заголовок занят.' };
+        return fixture.server.push(op);
+      },
+    };
+    try {
+      let service = await fixture.open(0);
+      fixture.clocks[0] = '2036-12-06T12:00:00Z';
+      const a = await service.saveNote({
+        typeId: TYPE_TASK,
+        title: 'A',
+        text: '',
+        textFormat: 'plain',
+      });
+      fixture.clocks[0] = '2036-12-06T12:01:00Z';
+      const b = await service.saveNote({
+        typeId: TYPE_TASK,
+        title: 'B',
+        parentId: a.id,
+        text: '',
+        textFormat: 'plain',
+      });
+      await new SyncClient(service.store, transport).run();
+      const before = await service.snapshot();
+      const first = before.notes.find((note) => note.id === a.id)!;
+      const second = before.notes.find((note) => note.id === b.id)!;
+      await assert.rejects(
+        service.importCsv(
+          notesToCsv(
+            [
+              { ...first, title: 'B' },
+              { ...second, title: 'A' },
+            ],
+            before.types,
+          ),
+        ),
+        /циклические зависимости/,
+      );
+      assert.deepEqual(await service.snapshot(), before);
+
+      assert.deepEqual(
+        await service.importCsv(
+          notesToCsv(
+            [
+              { ...first, title: 'B' },
+              { ...second, title: 'C' },
+            ],
+            before.types,
+          ),
+        ),
+        { added: 0, updated: 2, unchanged: 0 },
+      );
+      const imported = await service.snapshot();
+      service = await fixture.open(0);
+      assert.deepEqual(await service.snapshot(), imported);
+      await new SyncClient(service.store, transport).run();
+      const after = await service.snapshot();
+      assert.equal(after.operations.length, 0);
+      assert.deepEqual(after.syncIssues, []);
+      assert.equal(after.notes.find((note) => note.id === a.id)!.title, 'B');
+      assert.equal(after.notes.find((note) => note.id === b.id)!.title, 'C');
+    } finally {
+      await fixture.close();
+    }
+  });
+
   it(`${kind}: imports out-of-order hierarchy and typed fields without duplicating queue on re-import`, async () => {
     const fixture = await syncFixture(kind);
     try {

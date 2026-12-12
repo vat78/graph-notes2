@@ -1,11 +1,126 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LocalNotes, TYPE_NOTE, TYPE_TASK } from '@my-notes/shared/local-notes';
+import { LocalNotes, TYPE_NOTE, TYPE_TASK, TYPE_TECHNICAL } from '@my-notes/shared/local-notes';
 import type { Note } from '@my-notes/shared/notes';
 import { resolveSyncConflict, SyncClient, type SyncTransport } from '@my-notes/shared/sync';
 import { ServerModel, syncFixture } from './sync-fixture.ts';
 
 for (const kind of ['IndexedDB', 'SQLite'] as const) {
+  test(`${kind}: resolving one deletion preserves another deletion made at the same timestamp`, async () => {
+    const fixture = await syncFixture(kind);
+    const a = await fixture.open(0);
+    const b = await fixture.open(1);
+    const sync = (notes: LocalNotes) => new SyncClient(notes.store, fixture.server).run();
+    try {
+      await sync(a);
+      await sync(b);
+      const tasks: Note[] = [];
+      for (const title of ['Первое удаление', 'Второе удаление']) {
+        const task = await a.saveNote({
+          typeId: TYPE_TASK,
+          title,
+          text: 'base',
+          textFormat: 'plain',
+        });
+        await a.saveNote({ ...task, text: 'history' }, task.id);
+        tasks.push(task);
+      }
+      await sync(a);
+      await sync(b);
+      const secondHistory = (await b.snapshot()).notes.filter(
+        (note) => note.typeId === TYPE_TECHNICAL && note.text.includes(`[[${tasks[1].id}]]`),
+      );
+      for (const task of tasks) await b.deleteNote(task.id);
+      const current = (await a.snapshot()).notes.find((note) => note.id === tasks[0].id)!;
+      await a.saveNote({ ...current, text: 'remote edit' }, current.id);
+      await sync(a);
+      await assert.rejects(sync(b), /Конфликт/);
+      const issue = (await b.snapshot()).syncIssues.find((item) => item.pending)!;
+      await resolveSyncConflict(b.store, issue.id, 'server');
+      const resolved = await b.snapshot();
+      assert.ok(resolved.operations.some((op) => op.entityId === tasks[1].id));
+      for (const technical of secondHistory) {
+        assert.ok(resolved.operations.some((op) => op.entityId === technical.id));
+        assert.ok(!resolved.notes.some((note) => note.id === technical.id));
+      }
+      await sync(b);
+      assert.equal((await b.snapshot()).operations.length, 0);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  for (const editBeforeDelete of [false, true]) {
+    test(`${kind}: prefer server preserves authoritative history after ${editBeforeDelete ? 'an edit and deletion' : 'concurrent deletions'} and restart`, async () => {
+      const fixture = await syncFixture(kind);
+      const { server } = fixture;
+      const a = await fixture.open(0);
+      let b = await fixture.open(1);
+      const sync = (notes: LocalNotes) => new SyncClient(notes.store, server).run();
+      try {
+        await sync(a);
+        await sync(b);
+        const task = await a.saveNote({
+          typeId: TYPE_TASK,
+          title: 'История конфликта',
+          text: 'base',
+          textFormat: 'plain',
+        });
+        await a.saveNote({ ...task, text: 'with history' }, task.id);
+        await sync(a);
+        await sync(b);
+        const local = (await b.snapshot()).notes.find((note) => note.id === task.id)!;
+        if (editBeforeDelete) await b.saveNote({ ...local, text: 'discarded edit' }, task.id);
+        await b.deleteNote(task.id);
+        if (editBeforeDelete) {
+          const remote = (await a.snapshot()).notes.find((note) => note.id === task.id)!;
+          await a.saveNote({ ...remote, text: 'server edit' }, task.id);
+        } else await a.deleteNote(task.id);
+        await sync(a);
+        await assert.rejects(sync(b), /Конфликт/);
+        const conflicted = await b.snapshot();
+        const issue = conflicted.syncIssues.find(
+          (item) => item.pending && item.operation.entityId === task.id,
+        )!;
+        b = await fixture.open(1);
+        assert.deepEqual(await b.snapshot(), conflicted);
+        await resolveSyncConflict(b.store, issue.id, 'server');
+        const resolved = await b.snapshot();
+        b = await fixture.open(1);
+        assert.deepEqual(await b.snapshot(), resolved);
+        await sync(b);
+        const after = await b.snapshot();
+        const authoritative = new Map(
+          server.changes
+            .filter((change) => change.entity === 'note')
+            .map((change) => [change.record.id, change.record as Note]),
+        );
+        const expectedHistory = [...authoritative.values()]
+          .filter((note) => note.typeId === TYPE_TECHNICAL && !note.deletedAt)
+          .sort((x, y) => x.id.localeCompare(y.id));
+        assert.deepEqual(
+          after.notes
+            .filter((note) => note.typeId === TYPE_TECHNICAL)
+            .sort((x, y) => x.id.localeCompare(y.id)),
+          expectedHistory,
+        );
+        assert.equal(after.operations.length, 0);
+        assert.equal(
+          after.notes.some((note) => note.id === task.id),
+          editBeforeDelete,
+        );
+        for (const note of authoritative.values()) {
+          if (note.typeId !== TYPE_TECHNICAL) continue;
+          assert.ok(
+            !(await b.store.transaction((tx) => tx.getMeta(`cascadeBase:note:${note.id}`))),
+          );
+        }
+      } finally {
+        await fixture.close();
+      }
+    });
+  }
+
   test(`${kind}: prefer local rebases queued edits onto the latest server revision after reopen`, async () => {
     const fixture = await syncFixture(kind);
     const { server } = fixture;
@@ -149,7 +264,10 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
       assert.equal(resolved.operations.length, 0);
       assert.equal(resolved.notes.find((n) => n.id === task.id)!.text, 'server edit');
       for (const note of history)
-        assert.ok(resolved.notes.some((n) => n.id === note.id && !n.deletedAt));
+        assert.deepEqual(
+          resolved.notes.find((n) => n.id === note.id),
+          note,
+        );
 
       await sync(b);
       await sync(a);

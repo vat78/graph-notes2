@@ -111,15 +111,29 @@ function sameNoteContent(a: Note, b: Note): boolean {
   return content(a) === content(b);
 }
 
-// CSV rows are sorted by createdAt, so a child or authored note can precede its parent/author.
-function orderForImport(imported: Note[]): Note[] {
+// Dependencies must also hold for each intermediate state sent to the server.
+function orderForImport(imported: Note[], previousById: ReadonlyMap<string, Note>): Note[] {
   const pending = new Map(imported.map((note) => [note.id, note]));
+  const titleOwners = new Map(
+    [...previousById.values()]
+      .filter((note) => !note.deletedAt && note.title)
+      .map((note) => [note.title!, note.id]),
+  );
   const visiting = new Set<string>();
   const ordered: Note[] = [];
   const visit = (note: Note) => {
-    if (!pending.has(note.id) || visiting.has(note.id)) return;
+    if (!pending.has(note.id)) return;
+    if (visiting.has(note.id))
+      fail(
+        'Импорт содержит циклические зависимости. Переименуйте записи поэтапно и повторите импорт.',
+      );
     visiting.add(note.id);
-    for (const depId of [note.authorId, note.parentId ?? '']) {
+    const titleOwner = note.title ? titleOwners.get(note.title) : undefined;
+    for (const depId of [
+      previousById.has(note.authorId) ? undefined : note.authorId,
+      previousById.get(note.id)?.parentId === note.parentId ? undefined : note.parentId,
+      titleOwner !== note.id ? titleOwner : undefined,
+    ]) {
       const dependency = depId ? pending.get(depId) : undefined;
       if (dependency) visit(dependency);
     }
@@ -637,10 +651,13 @@ export class LocalNotes {
       for (const note of imported) {
         if (seenIds.has(note.id)) fail(`Повторяющийся ID записи в CSV: ${note.id}.`);
         seenIds.add(note.id);
-        if (previousById.get(note.id)?.deletedAt)
+        const previous = previousById.get(note.id);
+        if (previous?.deletedAt)
           fail(
             `Запись ${note.id} удалена локально; восстановление через импорт не поддерживается.`,
           );
+        if (previous && (previous.typeId !== note.typeId || previous.authorId !== note.authorId))
+          fail(`Тип и автор записи ${note.id} неизменны.`);
         const type = typesById.get(note.typeId)!;
         if (!validTime(note.timestamp)) fail(`Неверное время записи ${note.id}.`);
         if (
@@ -697,7 +714,7 @@ export class LocalNotes {
         }
       }
       const result: CsvImportResult = { added: 0, updated: 0, unchanged: 0 };
-      for (const candidate of orderForImport(imported)) {
+      for (const candidate of orderForImport(imported, previousById)) {
         const previous = previousById.get(candidate.id);
         if (previous && sameNoteContent(previous, candidate)) {
           result.unchanged++;
@@ -746,6 +763,8 @@ export class LocalNotes {
         note,
         ...notes.filter((n) => n.id !== id && n.typeId === TYPE_TECHNICAL && sources.has(n.id)),
       ]) {
+        if (target.id !== id && target.typeId === TYPE_TECHNICAL)
+          await tx.putMeta(`cascadeBase:note:${target.id}`, JSON.stringify(target));
         const deleted = {
           ...target,
           updatedAt: stamp.updatedAt,

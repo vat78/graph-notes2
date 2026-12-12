@@ -1,4 +1,5 @@
 import type { ChangeOperation, LocalStore, LocalTransaction, Note, NoteType } from './notes.js';
+import { noteReferences } from './references.js';
 
 export interface ServerChange {
   sequence: number;
@@ -150,22 +151,55 @@ export async function resolveSyncConflict(
       for (const op of pending) await clearQueuedOperation(tx, op.operationId);
       if (entity === 'note' && (localEdits.size || cascadedDeletions.size)) {
         const now = new Date().toISOString();
-        for (const op of await tx.listOperations()) {
+        const technicalOperations = (await tx.listOperations()).filter(
+          (op) =>
+            op.entity === 'note' &&
+            (op.record as Note).typeId === 'type-technical' &&
+            noteReferences({ ...(op.record as Note), deletedAt: null }).some(
+              (reference) => reference.targetId === entityId,
+            ),
+        );
+        const discardedHistory = new Set(
+          technicalOperations
+            .filter((op) => {
+              const record = op.record as Note;
+              return (
+                !record.deletedAt &&
+                record.revisionId === null &&
+                localEdits.has(`${record.deviceId}:${record.createdAt}`)
+              );
+            })
+            .map((op) => op.entityId),
+        );
+        const restored = new Set<string>();
+        for (const op of technicalOperations) {
           const record = op.record as Note;
-          if (op.entity !== 'note' || record.typeId !== 'type-technical') continue;
-          if (record.deletedAt && cascadedDeletions.has(`${record.deviceId}:${record.deletedAt}`)) {
-            await clearQueuedOperation(tx, op.operationId);
-            const technical = await tx.getNote(op.entityId);
-            if (technical?.deletedAt) await tx.putNote({ ...technical, deletedAt: null });
-          } else if (
-            !record.deletedAt &&
-            record.revisionId === null &&
-            localEdits.has(`${record.deviceId}:${record.createdAt}`) &&
-            record.text.includes(`[[${entityId}]]`)
-          ) {
-            await clearQueuedOperation(tx, op.operationId);
-            await tx.putNote({ ...record, deletedAt: now, updatedAt: now });
+          const discard = discardedHistory.has(op.entityId);
+          const undoCascade =
+            !!record.deletedAt && cascadedDeletions.has(`${record.deviceId}:${record.deletedAt}`);
+          if (!discard && !undoCascade) continue;
+          await clearQueuedOperation(tx, op.operationId);
+          if (restored.has(op.entityId)) continue;
+          restored.add(op.entityId);
+          const technical = (await tx.getNote(op.entityId)) ?? record;
+          const technicalKey = key('note', op.entityId);
+          const baseline = await tx.getMeta(`cascadeBase:${technicalKey}`);
+          const technicalProblem = await tx.getMeta(`problem:${technicalKey}`);
+          const observed = technicalProblem
+            ? (JSON.parse(technicalProblem) as SyncIssue['result'])
+            : undefined;
+          const remote = observed?.status === 'conflict' ? observed.current : undefined;
+          if (discard) {
+            // A later cascade must not resurrect history of an edit we just discarded.
+            await tx.putNote({ ...technical, deletedAt: now, updatedAt: now });
+          } else if (baseline || remote) {
+            await tx.putNote(baseline ? JSON.parse(baseline) : (remote as Note));
+          } else if (!server.deletedAt) {
+            // Compatibility with cascades queued before baseline snapshots were introduced.
+            await tx.putNote({ ...technical, deletedAt: null });
           }
+          await tx.putMeta(`cascadeBase:${technicalKey}`, '');
+          await tx.putMeta(`problem:${technicalKey}`, '');
         }
       }
       await tx.putMeta(`problem:${entityKey}`, '');
@@ -343,6 +377,9 @@ export class SyncClient {
             .filter((op) => sameEntity(op, queued.entity, queued.entityId))
             .sort((a, b) => a.sequence - b.sequence);
           const pending = pendingOperations.length > 0;
+          const cascadeKey = `cascadeBase:${entityKey}`;
+          if (await tx.getMeta(cascadeKey))
+            await tx.putMeta(cascadeKey, pending ? JSON.stringify(remote ?? change.record) : '');
           if (pending && remote) {
             // Later remote revisions can still conflict with the next local edit.
             const next = pendingOperations[0];
@@ -407,6 +444,9 @@ export class SyncClient {
         for (const change of page.changes) {
           const entityKey = key(change.entity, change.record.id);
           if (change.sequence <= Number((await tx.getMeta(`seen:${entityKey}`)) ?? '0')) continue;
+          const cascadeKey = `cascadeBase:${entityKey}`;
+          if (await tx.getMeta(cascadeKey))
+            await tx.putMeta(cascadeKey, JSON.stringify(change.record));
           let pending = (await tx.listOperations()).filter((op) =>
             sameEntity(op, change.entity, change.record.id),
           );

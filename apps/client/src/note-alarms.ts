@@ -4,10 +4,11 @@ import type { Note } from '@my-notes/shared/notes';
 
 // The alarm label is rendered by Android without access to the notes graph,
 // so wikilinks are resolved to their target titles before leaving the client.
-function resolveReferences(text: string, format: Note['textFormat'], notes: Note[]) {
-  const titles = new Map(
-    notes.filter((note) => !note.deletedAt).map((note) => [note.id, note.title || 'Запись']),
-  );
+function resolveReferences(
+  text: string,
+  format: Note['textFormat'],
+  titles: ReadonlyMap<string, string>,
+) {
   return parseReferences(text, format)
     .map((part) =>
       part.kind === 'text' ? part.text : (titles.get(part.targetId) ?? '[Недоступная запись]'),
@@ -16,10 +17,13 @@ function resolveReferences(text: string, format: Note['textFormat'], notes: Note
 }
 
 export function noteAlarms(notes: Note[]) {
+  const titles = new Map(
+    notes.filter((note) => !note.deletedAt).map((note) => [note.id, note.title || 'Запись']),
+  );
   return notes.flatMap((note) => {
     const startsAt = Date.parse(note.startedAt ?? '');
     if (note.typeId !== TYPE_NOTE || note.deletedAt || !Number.isFinite(startsAt)) return [];
-    const source = note.title || resolveReferences(note.text, note.textFormat, notes);
+    const source = note.title || resolveReferences(note.text, note.textFormat, titles);
     return [{ id: note.id, startsAt, title: source.slice(0, 240) || 'Заметка' }];
   });
 }
