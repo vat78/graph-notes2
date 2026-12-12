@@ -120,6 +120,7 @@ export function TaskWorkspace({
             feed={recordFeed(task.id, notes, types, references)}
             notes={notes}
             types={types}
+            references={references}
             service={service}
             onChange={onChange}
             onRecordSaved={revealInTree}

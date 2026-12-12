@@ -259,6 +259,72 @@ main.app-shell {
   background: #f1f5f2;
   padding: 20px 16px;
 }
+.record-tabs {
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+  overflow-x: auto;
+  padding: 8px 16px;
+  border-bottom: 1px solid #e5ebe8;
+}
+.record-tabs button {
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  background: transparent;
+  color: #426257;
+  font-size: 20px;
+  line-height: 1;
+}
+.record-tabs button[aria-selected='true'] {
+  background: #e1eee6;
+  color: #205b48;
+}
+.record-panel {
+  flex: 1;
+  min-height: 0;
+}
+.record-panel[hidden] {
+  display: none;
+}
+.record-history {
+  display: flex;
+  flex-direction: column;
+}
+.record-relations {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px;
+}
+.record-relations h3 {
+  margin: 0 0 12px;
+  font-size: 14px;
+  color: #426257;
+}
+.record-relations-list {
+  list-style: none;
+  margin: 0 0 24px;
+  padding: 0;
+}
+.record-relations-list a {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 8px;
+  border-bottom: 1px solid #e5ebe8;
+  overflow-wrap: anywhere;
+}
+.record-relations-list a span {
+  flex-shrink: 0;
+}
+.record-relations-empty {
+  margin: 0 0 24px;
+  font-size: 14px;
+  color: #63796f;
+}
 .task-messages ol {
   display: flex;
   flex-direction: column;

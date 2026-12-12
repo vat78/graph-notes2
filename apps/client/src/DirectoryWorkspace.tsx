@@ -131,6 +131,7 @@ export function DirectoryWorkspace({
             feed={recordFeed(record.id, notes, types, references)}
             notes={notes}
             types={types}
+            references={references}
             service={service}
             onChange={onChange}
             onRecordSaved={revealInTree}
