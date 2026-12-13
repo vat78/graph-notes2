@@ -80,11 +80,19 @@ export function RecordDetail({
   const isTask = record.typeId === TYPE_TASK;
   const isHierarchical = types.find((type) => type.id === record.typeId)?.hierarchical ?? false;
   const editLabel = isTask ? 'Редактировать задачу' : 'Редактировать запись';
+  const deleteLabel = isTask ? 'Удалить задачу' : 'Удалить запись';
   const descriptionLabel = isTask ? 'Описание задачи' : 'Описание записи';
   const titleLabel = isTask ? 'Название задачи' : 'Название';
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(false);
+  const [confirmingDeletion, setConfirmingDeletion] = useState(false);
+  const deleteDialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialog = deleteDialog.current;
+    if (confirmingDeletion) dialog?.showModal();
+    else dialog?.close();
+  }, [confirmingDeletion]);
   const [editingNote, setEditingNote] = useState<Note>();
   const [showTechnical, setShowTechnical] = useState(false);
   const [selectedTab, setSelectedTab] = useState('history');
@@ -172,6 +180,37 @@ export function RecordDetail({
       setSaving(false);
     }
   }
+  async function requestDeletion() {
+    if (saving || sending || editing) return;
+    setSaving(true);
+    setError('');
+    try {
+      await service.checkNoteDeletion(record.id);
+      setConfirmingDeletion(true);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setSaving(false);
+    }
+  }
+  async function deleteRecord() {
+    if (saving) return;
+    setSaving(true);
+    setError('');
+    let deleted = false;
+    try {
+      await service.deleteNote(record.id);
+      deleted = true;
+      await onChange();
+      onBack();
+    } catch (reason) {
+      const message = reason instanceof Error ? reason.message : String(reason);
+      setError(deleted ? `Запись удалена. Не удалось обновить список: ${message}` : message);
+    } finally {
+      setConfirmingDeletion(false);
+      setSaving(false);
+    }
+  }
   async function send() {
     if (sending || !text.trim()) return;
     setError('');
@@ -212,6 +251,38 @@ export function RecordDetail({
       className="task-conversation"
       aria-label={`${isTask ? 'Задача' : 'Запись'}: ${record.title}`}
     >
+      <dialog
+        className="note-edit-dialog"
+        ref={deleteDialog}
+        aria-labelledby={`${prefix}-delete-title`}
+        aria-describedby={`${prefix}-delete-warning`}
+        onClose={() => setConfirmingDeletion(false)}
+        onCancel={(event) => {
+          if (saving) event.preventDefault();
+        }}
+      >
+        <header>
+          <h2 id={`${prefix}-delete-title`}>{deleteLabel}?</h2>
+        </header>
+        <div className="note-edit-body">
+          <p id={`${prefix}-delete-warning`}>
+            Запись «{record.title ?? 'Без названия'}» будет удалена. Отменить удаление нельзя.
+          </p>
+        </div>
+        <footer>
+          <button
+            type="button"
+            className="secondary"
+            disabled={saving}
+            onClick={() => setConfirmingDeletion(false)}
+          >
+            Отмена
+          </button>
+          <button type="button" disabled={saving} onClick={() => void deleteRecord()}>
+            Удалить
+          </button>
+        </footer>
+      </dialog>
       <header className="task-detail-header" id={`note-${record.id}`}>
         <button
           className="task-icon-button task-back"
@@ -281,6 +352,16 @@ export function RecordDetail({
             )}
           </div>
         </div>
+        <button
+          type="button"
+          className="task-icon-button"
+          aria-label={deleteLabel}
+          title={deleteLabel}
+          disabled={saving || sending || editing}
+          onClick={() => void requestDeletion()}
+        >
+          <TaskIcon kind="delete" />
+        </button>
         <button
           type="button"
           className="task-icon-button"

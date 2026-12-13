@@ -330,9 +330,12 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
     });
     it('enforces deletion restrictions and atomically tombstones technical history', async () => {
       const before = await service.snapshot();
+      await assert.rejects(service.checkNoteDeletion('task-demo'), /входящие ссылки/);
       await assert.rejects(service.deleteNote('task-demo'), /входящие ссылки/);
       const parent = before.notes.find((n) => n.title === 'Родитель')!;
+      await assert.rejects(service.checkNoteDeletion(parent.id), /дочерние/);
       await assert.rejects(service.deleteNote(parent.id), /дочерние/);
+      await assert.rejects(service.checkNoteDeletion(DEMO_USER), /пользователь/);
       await assert.rejects(service.deleteNote(DEMO_USER), /пользователь/);
       assert.deepEqual(await service.snapshot(), before);
       const target = await service.saveNote({
@@ -342,6 +345,18 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
         textFormat: 'plain',
       });
       await service.saveNote({ ...target, title: 'Переименована перед удалением' }, target.id);
+      const eligible = await service.snapshot();
+      await service.checkNoteDeletion(target.id);
+      assert.deepEqual(await service.snapshot(), eligible);
+      const lateLink = await service.saveNote({
+        typeId: TYPE_NOTE,
+        text: `Ссылка после проверки [[${target.id}]]`,
+        textFormat: 'plain',
+      });
+      const linked = await service.snapshot();
+      await assert.rejects(service.deleteNote(target.id), /входящие ссылки/);
+      assert.deepEqual(await service.snapshot(), linked);
+      await service.deleteNote(lateLink.id);
       const saved = await service.snapshot();
       const failing = new LocalNotes(store, () => saved.operations[0].operationId);
       await assert.rejects(failing.deleteNote(target.id));

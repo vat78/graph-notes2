@@ -746,18 +746,29 @@ export class LocalNotes {
     });
   }
 
+  private async noteDeletion(tx: LocalTransaction, id: string) {
+    const note = (await tx.getNote(id)) ?? fail('Запись не найдена.');
+    if (note.deletedAt) fail('Запись уже удалена.');
+    if (id === DEMO_USER) fail('Тестовый пользователь нужен для работы прототипа.');
+    const notes = (await tx.listNotes()).filter((n) => !n.deletedAt);
+    if (notes.some((n) => n.parentId === id)) fail('У записи есть дочерние записи.');
+    const sources = new Set(
+      (await tx.listReferences()).filter((r) => r.targetId === id).map((r) => r.sourceId),
+    );
+    if (notes.some((n) => sources.has(n.id) && n.typeId !== TYPE_TECHNICAL))
+      fail('На запись есть входящие ссылки.');
+    return { note, notes, sources };
+  }
+
+  async checkNoteDeletion(id: string) {
+    await this.store.transaction(async (tx) => {
+      await this.noteDeletion(tx, id);
+    });
+  }
+
   async deleteNote(id: string) {
     return this.store.transaction(async (tx) => {
-      const note = (await tx.getNote(id)) ?? fail('Запись не найдена.');
-      if (note.deletedAt) fail('Запись уже удалена.');
-      if (id === DEMO_USER) fail('Тестовый пользователь нужен для работы прототипа.');
-      const notes = (await tx.listNotes()).filter((n) => !n.deletedAt);
-      if (notes.some((n) => n.parentId === id)) fail('У записи есть дочерние записи.');
-      const sources = new Set(
-        (await tx.listReferences()).filter((r) => r.targetId === id).map((r) => r.sourceId),
-      );
-      if (notes.some((n) => sources.has(n.id) && n.typeId !== TYPE_TECHNICAL))
-        fail('На запись есть входящие ссылки.');
+      const { note, notes, sources } = await this.noteDeletion(tx, id);
       const stamp = await this.stamp(tx, note);
       for (const target of [
         note,
