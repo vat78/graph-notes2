@@ -331,8 +331,8 @@ function EditorInput({
         <HistoryPlugin />
       </div>
       <p className={compact ? 'sr-only' : 'hint'} id={`${id}-help`}>
-        Для ссылки введите #, @ или символ типа и минимум две буквы. ↑↓ — выбор, Enter или Tab —
-        вставка, Escape — закрыть.
+        Для ссылки введите #, @ или символ типа и минимум две буквы или цифры. Номер можно начать с
+        +. ↑↓ — выбор, Enter или Tab — вставка, Escape — закрыть.
       </p>
       {search &&
         createPortal(

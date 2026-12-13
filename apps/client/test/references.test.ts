@@ -117,7 +117,7 @@ test('search combines referenceable types sharing a symbol, resolves current tit
     const user = (await service.snapshot()).notes.find((n) => n.typeId === TYPE_USER)!;
     await service.saveNote({ ...user, title: 'Проверяющий' }, user.id);
     const data = await service.snapshot();
-    for (const query of ['#', '#п', '#12', '# п']) {
+    for (const query of ['#', '#п', '#1', '# п']) {
       assert.equal(
         referenceSearch(query, 'plain', query.length, data.notes, data.types),
         undefined,
@@ -201,6 +201,67 @@ test('search combines referenceable types sharing a symbol, resolves current tit
       referenceTarget(task.id, [{ ...task, deletedAt: task.updatedAt }], after.types),
       undefined,
     );
+  } finally {
+    await store.close();
+    await store.db.delete();
+  }
+});
+
+test('search finds contacts by numeric and mixed titles, including phone numbers with a plus', async () => {
+  const store = new IndexedDbStore(`reference-numbers-${crypto.randomUUID()}`);
+  try {
+    const service = new LocalNotes(store);
+    await service.initialize();
+    const { types } = await service.snapshot();
+    const phone = await service.saveNote({
+      typeId: 'type-contact',
+      title: '+79991234567',
+      text: '',
+      textFormat: 'plain',
+    });
+    const mixed = await service.saveNote({
+      typeId: 'type-contact',
+      title: '7я линия',
+      text: '',
+      textFormat: 'plain',
+    });
+    const numbered = await service.saveNote({
+      typeId: 'type-contact',
+      title: 'я7@example.test',
+      text: '',
+      textFormat: 'plain',
+    });
+    const notes = [phone, mixed, numbered];
+    for (const format of ['plain', 'markdown', 'html'] as const) {
+      for (const [query, target] of [
+        ['79', phone],
+        ['+79', phone],
+        ['999123', phone],
+        [' +79991234567 ', phone],
+        ['7я', mixed],
+        ['я7', numbered],
+      ] as const) {
+        const prefix = `До @${query}`;
+        const search = referenceSearch(`${prefix} хвост`, format, prefix.length, notes, types);
+        assert.ok(search);
+        assert.equal(search.query, query.trim());
+        assert.equal(search.start, 3);
+        assert.equal(search.end, prefix.length);
+        assert.deepEqual(search.candidates, [target]);
+      }
+      for (const query of ['@', '@7', '@+', '@+7', '@ 7 ', '@79\n', '@79[']) {
+        assert.equal(referenceSearch(query, format, query.length, notes, types), undefined);
+      }
+    }
+    for (const [text, format, cursor] of [
+      ['mail@79', 'plain', 7],
+      [String.raw`\@79`, 'plain', 4],
+      ['`@79`', 'markdown', 4],
+      ['<code>@79</code>', 'html', 9],
+      ['<p title="@79">', 'html', 12],
+    ] as const) {
+      assert.equal(referenceSearch(text, format, cursor, notes, types), undefined);
+    }
   } finally {
     await store.close();
     await store.db.delete();
