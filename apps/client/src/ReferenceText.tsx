@@ -1,5 +1,33 @@
 import { parseReferences, referenceTarget } from '@my-notes/shared/references';
 import type { Note, NoteType } from '@my-notes/shared/notes';
+import { Capacitor } from '@capacitor/core';
+import { httpLinks } from './http-links';
+
+function HttpText({ text }: { text: string }) {
+  const links = httpLinks(text);
+  const parts = links.map(({ start, url }, index) => {
+    const prefix = text.slice(links[index - 1]?.end ?? 0, start);
+    return (
+      <span key={start}>
+        {prefix}
+        <a
+          className="external-link"
+          href={url}
+          target={Capacitor.getPlatform() === 'android' ? '_self' : '_blank'}
+          rel="noopener noreferrer"
+        >
+          {url}
+        </a>
+      </span>
+    );
+  });
+  return (
+    <>
+      {parts}
+      {text.slice(links.at(-1)?.end ?? 0)}
+    </>
+  );
+}
 
 export function ReferenceText({
   text,
@@ -17,7 +45,7 @@ export function ReferenceText({
   return (
     <span className="note-text">
       {parseReferences(text, format).map((part) => {
-        if (part.kind === 'text') return <span key={part.start}>{part.text}</span>;
+        if (part.kind === 'text') return <HttpText key={part.start} text={part.text} />;
         const target = referenceTarget(part.targetId, notes, types);
         return target ? (
           <a

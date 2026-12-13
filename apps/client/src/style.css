@@ -356,7 +356,8 @@ main.app-shell {
 .task-message-edit + .task-message-content {
   pointer-events: none;
 }
-.task-message-content .note-reference {
+.task-message-content .note-reference,
+.task-message-content .external-link {
   position: relative;
   z-index: 1;
   pointer-events: auto;
@@ -416,7 +417,8 @@ main.app-shell {
   line-height: 1.4;
   text-align: right;
 }
-.task-message .note-reference {
+.task-message .note-reference,
+.task-message .external-link {
   color: inherit;
   text-decoration: underline;
 }
@@ -838,6 +840,10 @@ label {
 .note-reference {
   color: #205b48;
   font-weight: 600;
+}
+.external-link {
+  color: #205b48;
+  text-decoration: underline;
 }
 .editor-reference [data-reference-label]::before {
   content: attr(data-reference-label);
