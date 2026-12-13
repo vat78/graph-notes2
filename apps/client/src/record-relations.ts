@@ -34,6 +34,9 @@ export function recordRelations(
   const direct = new Set(
     references.filter((ref) => ref.sourceId === record.id).map((ref) => ref.targetId),
   );
+  const incoming = new Set(
+    references.filter((ref) => ref.targetId === record.id).map((ref) => ref.sourceId),
+  );
   // Audit entries quote old descriptions as plain text, including removed links.
   const sources = new Set(
     feed.filter((note) => !note.deletedAt && note.typeId !== TYPE_TECHNICAL).map((note) => note.id),
@@ -49,8 +52,15 @@ export function recordRelations(
       type,
       label: labels[type.id] ?? type.name,
       direct: candidates.filter((note) => note.typeId === type.id && direct.has(note.id)),
+      incoming: candidates.filter(
+        (note) => note.typeId === type.id && !direct.has(note.id) && incoming.has(note.id),
+      ),
       indirect: candidates.filter(
-        (note) => note.typeId === type.id && !direct.has(note.id) && indirect.has(note.id),
+        (note) =>
+          note.typeId === type.id &&
+          !direct.has(note.id) &&
+          !incoming.has(note.id) &&
+          indirect.has(note.id),
       ),
     })),
   };

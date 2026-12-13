@@ -137,6 +137,132 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
       await fixture.close();
     }
   });
+
+  it(`${kind}: tag cards include incoming description links, update after edits and retain data and queue on restart`, async () => {
+    const fixture = await syncFixture(kind);
+    try {
+      let service = await fixture.open(0);
+      const tag = await service.saveNote({
+        typeId: 'type-tag',
+        title: 'Психолог',
+        text: '',
+        textFormat: 'plain',
+      });
+      const save = (typeId: string, title: string, text: string, textFormat = 'plain' as const) =>
+        service.saveNote({ typeId, title, text, textFormat });
+      const anna = await save('type-person', 'Анна', `[[${tag.id}]] [[${tag.id}]]`);
+      const yana = await service.saveNote({
+        typeId: 'type-person',
+        title: 'Яна',
+        text: `<p>[[${tag.id}]]</p>`,
+        textFormat: 'html',
+      });
+      const reciprocal = await save('type-person', 'Взаимная', `[[${tag.id}]]`);
+      const historyOnly = await save('type-person', 'Из заметки', '');
+      const contact = await save('type-contact', 'Контакт', `[[${tag.id}]]`);
+      const firm = await save('type-firm', 'Фирма', `[[${tag.id}]]`);
+      const task = await save(TYPE_TASK, 'Задача', `[[${tag.id}]]`);
+      const otherTag = await save('type-tag', 'Другой тег', `[[${tag.id}]]`);
+      const customType = await service.saveType({
+        name: 'Документы',
+        color: '#ffffff',
+        icon: '📄',
+        referenceable: true,
+        hierarchical: false,
+        searchSymbol: '%',
+        fields: [],
+      });
+      const custom = await save(customType.id, 'Документ', `[[${tag.id}]]`);
+      await save('type-person', 'Посторонний', 'Психолог');
+      await save('type-person', 'Экранированный', `\\[[${tag.id}]]`);
+      await service.saveNote({
+        typeId: 'type-person',
+        title: 'Пример Markdown',
+        text: `\`[[${tag.id}]]\``,
+        textFormat: 'markdown',
+      });
+      await service.saveNote({
+        typeId: 'type-person',
+        title: 'Пример HTML',
+        text: `<code>[[${tag.id}]]</code>`,
+        textFormat: 'html',
+      });
+      const current = await service.saveNote(
+        { ...tag, text: `[[${reciprocal.id}]] [[${tag.id}]]` },
+        tag.id,
+      );
+      await service.createLinkedNote(
+        tag.id,
+        [anna, reciprocal, historyOnly].map((note) => `[[${note.id}]]`).join(' '),
+      );
+      const before = await service.snapshot();
+      const select = (data: typeof before) =>
+        recordRelations(
+          current,
+          recordFeed(tag.id, data.notes, data.types, data.references),
+          data.notes,
+          data.types,
+          data.references,
+        );
+      const relations = select(before);
+      const people = relations.types.find(({ type }) => type.id === 'type-person')!;
+      assert.deepEqual(
+        people.direct.map((note) => note.id),
+        [reciprocal.id],
+      );
+      assert.deepEqual(
+        people.incoming.map((note) => note.id),
+        [anna.id, yana.id],
+      );
+      assert.deepEqual(
+        people.indirect.map((note) => note.id),
+        [historyOnly.id],
+      );
+      for (const note of [contact, firm, task, otherTag, custom]) {
+        assert.deepEqual(
+          relations.types.find(({ type }) => type.id === note.typeId)!.incoming.map((n) => n.id),
+          [note.id],
+        );
+      }
+      assert.deepEqual(await service.snapshot(), before);
+      service = await fixture.open(0);
+      assert.deepEqual(await service.snapshot(), before);
+      assert.deepEqual(select(await service.snapshot()), relations);
+
+      // Even a stale index must not expose deleted records or unavailable types.
+      const stale = {
+        ...before,
+        notes: before.notes.map((note) =>
+          note.id === yana.id ? { ...note, deletedAt: note.updatedAt } : note,
+        ),
+        types: before.types.map((type) =>
+          type.id === customType.id ? { ...type, deletedAt: type.updatedAt } : type,
+        ),
+      };
+      assert.deepEqual(
+        select(stale)
+          .types.find(({ type }) => type.id === 'type-person')!
+          .incoming.map((n) => n.id),
+        [anna.id],
+      );
+      assert(!select(stale).types.some(({ type }) => type.id === customType.id));
+
+      await service.saveNote({ ...anna, text: '' }, anna.id);
+      const updated = select(await service.snapshot()).types.find(
+        ({ type }) => type.id === 'type-person',
+      )!;
+      assert.deepEqual(
+        updated.incoming.map((note) => note.id),
+        [yana.id],
+      );
+      assert.deepEqual(
+        updated.indirect.map((note) => note.id),
+        [anna.id, historyOnly.id],
+      );
+    } finally {
+      await fixture.close();
+    }
+  });
 }
 
 it('flat cards have no children; related records sort within each group and ignore literal HTML links', async () => {

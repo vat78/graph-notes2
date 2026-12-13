@@ -565,6 +565,8 @@ export function RecordDetail({
                     <>
                       <h3>В описании</h3>
                       {renderRecords(related.direct, 'Объекты из описания')}
+                      <h3>Ссылаются на этот объект</h3>
+                      {renderRecords(related.incoming, 'Объекты с обратными ссылками')}
                       <h3>В заметках</h3>
                       {renderRecords(related.indirect, 'Объекты из заметок')}
                     </>
