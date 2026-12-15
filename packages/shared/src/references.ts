@@ -153,7 +153,7 @@ export function referenceSearch(
       continue;
     const rawQuery = prefix.slice(start + symbol.length);
     const query = rawQuery.trim();
-    if (!/^(?:[\p{L}\p{N}]{2}|\+\p{N}{2})/u.test(query) || /[\r\n[\]<>]/.test(rawQuery)) continue;
+    if (!/\S\s*\S/u.test(query) || /[\r\n[\]<>]/.test(rawQuery)) continue;
     if (literalRanges(text, format).some(([a, b]) => start >= a && start < b)) continue;
     const matchingTypes = types.filter(
       (t) => !t.deletedAt && t.referenceable && t.searchSymbol === symbol,

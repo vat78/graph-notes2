@@ -249,7 +249,7 @@ test('search finds contacts by numeric and mixed titles, including phone numbers
         assert.equal(search.end, prefix.length);
         assert.deepEqual(search.candidates, [target]);
       }
-      for (const query of ['@', '@7', '@+', '@+7', '@ 7 ', '@79\n', '@79[']) {
+      for (const query of ['@', '@7', '@+', '@ 7 ', '@79\n', '@79[']) {
         assert.equal(referenceSearch(query, format, query.length, notes, types), undefined);
       }
     }
@@ -261,6 +261,72 @@ test('search finds contacts by numeric and mixed titles, including phone numbers
       ['<p title="@79">', 'html', 12],
     ] as const) {
       assert.equal(referenceSearch(text, format, cursor, notes, types), undefined);
+    }
+  } finally {
+    await store.close();
+    await store.db.delete();
+  }
+});
+
+test('search keeps punctuation significant from the first two non-whitespace characters', async () => {
+  const store = new IndexedDbStore(`reference-punctuation-${crypto.randomUUID()}`);
+  try {
+    const service = new LocalNotes(store);
+    await service.initialize();
+    const { notes, types } = await service.snapshot();
+    const template = notes.find((note) => note.typeId === TYPE_USER)!;
+    const targets = ['Т-Банк', 'C++', '.NET', '«Банк»', '1-С', '+79991234567', '😀Банк'].map(
+      (title, index) => ({ ...template, id: `punctuation-${index}`, title }),
+    );
+    const banks = Array.from({ length: 10 }, (_, index) => ({
+      ...template,
+      id: `bank-${index}`,
+      title: `Банк ${index}`,
+    }));
+    const candidates = [...banks, ...targets];
+    for (const format of ['plain', 'markdown', 'html'] as const) {
+      for (const [query, index] of [
+        ['Т-', 0],
+        ['т-банк', 0],
+        [' C+ ', 1],
+        ['C++', 1],
+        ['.N', 2],
+        ['«Б', 3],
+        ['1-', 4],
+        ['+7', 5],
+        ['😀Б', 6],
+      ] as const) {
+        const prefix = `До @${query}`;
+        const search = referenceSearch(`${prefix} хвост`, format, prefix.length, candidates, types);
+        assert.ok(search, `${format}: ${query}`);
+        assert.equal(search.query, query.trim());
+        assert.equal(search.start, 3);
+        assert.equal(search.end, prefix.length);
+        assert.deepEqual(search.candidates, [targets[index]]);
+      }
+      for (const query of ['ТБ', 'Т -', 'C--', 'Т Банк']) {
+        const source = `@${query}`;
+        assert.deepEqual(
+          referenceSearch(source, format, source.length, candidates, types)?.candidates,
+          [],
+        );
+      }
+      for (const query of [
+        'Т',
+        '-',
+        '.',
+        '😀',
+        ' Т ',
+        'Т \t',
+        'Т-\n',
+        'Т-[',
+        'Т-]',
+        'Т-<',
+        'Т->',
+      ]) {
+        const source = `@${query}`;
+        assert.equal(referenceSearch(source, format, source.length, candidates, types), undefined);
+      }
     }
   } finally {
     await store.close();
