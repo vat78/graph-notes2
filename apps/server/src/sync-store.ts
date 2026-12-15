@@ -75,20 +75,22 @@ export class SyncStore {
     const notes = (this.list('note') as Note[]).filter((n) => !n.deletedAt);
     const type = this.get('noteType', note.typeId) as NoteType | undefined;
     if (!type || type.deletedAt) throw new ValidationError('Тип недоступен.');
-    if (
-      previous &&
-      (note.typeId !== (previous as Note).typeId || note.authorId !== (previous as Note).authorId)
-    )
-      throw new ValidationError('Тип и автор неизменны.');
+    if (previous && note.typeId !== (previous as Note).typeId)
+      throw new ValidationError('Тип неизменен.');
+    // Merging user records redirects authorship too. The live user is validated below.
     if (note.deletedAt) {
       if (note.id === DEMO_USER)
         throw new ValidationError('Тестовый пользователь нужен прототипу.');
       if (notes.some((n) => n.parentId === note.id))
         throw new ValidationError('У записи есть дочерние записи.');
+      if (notes.some((n) => n.id !== note.id && n.authorId === note.id))
+        throw new ValidationError('У записи есть авторские записи.');
       if (
         notes.some(
           (n) =>
-            n.typeId !== TYPE_TECHNICAL && noteReferences(n).some((r) => r.targetId === note.id),
+            n.id !== note.id &&
+            n.typeId !== TYPE_TECHNICAL &&
+            noteReferences(n).some((r) => r.targetId === note.id),
         )
       )
         throw new ValidationError('На запись есть входящие ссылки.');

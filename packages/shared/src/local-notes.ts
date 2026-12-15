@@ -752,10 +752,12 @@ export class LocalNotes {
     if (id === DEMO_USER) fail('Тестовый пользователь нужен для работы прототипа.');
     const notes = (await tx.listNotes()).filter((n) => !n.deletedAt);
     if (notes.some((n) => n.parentId === id)) fail('У записи есть дочерние записи.');
+    if (notes.some((n) => n.id !== id && n.authorId === id))
+      fail('У записи есть авторские записи.');
     const sources = new Set(
       (await tx.listReferences()).filter((r) => r.targetId === id).map((r) => r.sourceId),
     );
-    if (notes.some((n) => sources.has(n.id) && n.typeId !== TYPE_TECHNICAL))
+    if (notes.some((n) => n.id !== id && sources.has(n.id) && n.typeId !== TYPE_TECHNICAL))
       fail('На запись есть входящие ссылки.');
     return { note, notes, sources };
   }
@@ -763,6 +765,68 @@ export class LocalNotes {
   async checkNoteDeletion(id: string) {
     await this.store.transaction(async (tx) => {
       await this.noteDeletion(tx, id);
+    });
+  }
+
+  async mergeNotes(
+    id: string,
+    targetId: string,
+    expected?: Note,
+    expectedTarget?: Note,
+  ): Promise<Note> {
+    return this.store.transaction(async (tx) => {
+      const source = (await tx.getNote(id)) ?? fail('Запись не найдена.');
+      const target = (await tx.getNote(targetId)) ?? fail('Запись для замены не найдена.');
+      if (source.deletedAt || target.deletedAt) fail('Запись удалена.');
+      if (id === targetId) fail('Нельзя объединить запись с самой собой.');
+      if (id === DEMO_USER) fail('Тестовый пользователь нужен для работы прототипа.');
+      if (
+        (expected && noteSnapshot(source) !== noteSnapshot(expected)) ||
+        (expectedTarget && noteSnapshot(target) !== noteSnapshot(expectedTarget))
+      )
+        fail('Запись изменилась. Выберите записи для объединения заново.');
+      const type = await tx.getType(source.typeId);
+      if (!type || type.deletedAt || [TYPE_NOTE, TYPE_TECHNICAL].includes(type.id))
+        fail('Этот тип недоступен для объединения.');
+      if (source.typeId !== target.typeId) fail('Записи должны иметь одинаковый тип.');
+      const notes = (await tx.listNotes()).filter((note) => !note.deletedAt);
+      const byId = new Map(notes.map((note) => [note.id, note]));
+      const seen = new Set<string>([id]);
+      let ancestor: Note | undefined = target;
+      while (ancestor) {
+        if (seen.has(ancestor.id)) fail('Нельзя заменить запись её потомком: возникнет цикл.');
+        seen.add(ancestor.id);
+        ancestor = ancestor.parentId ? byId.get(ancestor.parentId) : undefined;
+      }
+      // Rewrite only parsed references; examples in code, escaped tokens and URLs stay literal.
+      for (const note of notes) {
+        if (note.id === id) continue;
+        let text = note.text;
+        const links = parseReferences(text, note.textFormat).filter(
+          (part) => part.kind === 'reference' && part.targetId === id,
+        );
+        for (const part of links.reverse())
+          text = `${text.slice(0, part.start)}[[${targetId}]]${text.slice(part.end)}`;
+        const parentId = note.parentId === id ? targetId : note.parentId;
+        const authorId = note.authorId === id ? targetId : note.authorId;
+        if (text === note.text && parentId === note.parentId && authorId === note.authorId)
+          continue;
+        const updated: Note = {
+          ...note,
+          ...(await this.stamp(tx, note)),
+          text,
+          authorId,
+          ...(parentId === undefined ? {} : { parentId }),
+        };
+        await tx.putNote(updated);
+        await this.queue(tx, 'note', updated);
+      }
+      // Dependents must reach the server before the source tombstone.
+      const stamp = await this.stamp(tx, source);
+      const deleted = { ...source, ...stamp, deletedAt: stamp.updatedAt };
+      await tx.putNote(deleted);
+      await this.queue(tx, 'note', deleted);
+      return (await tx.getNote(targetId))!;
     });
   }
 

@@ -406,6 +406,29 @@ main.app-shell {
 .note-edit-dialog .secondary {
   margin: 0;
 }
+.merge-record-dialog p {
+  overflow-wrap: anywhere;
+}
+.merge-record-options {
+  width: 100%;
+  padding: 0;
+  margin: 8px 0;
+  max-height: 35dvh;
+  overflow-y: auto;
+}
+.merge-record-options option {
+  padding: 8px 10px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  background: white;
+  color: #172e35;
+}
+.merge-record-options option[data-active='true'] {
+  background: #e1ebe5;
+}
+.merge-record-dialog footer {
+  flex-wrap: wrap;
+}
 .task-message-own {
   align-self: flex-end;
   border-radius: 12px 12px 3px 12px;

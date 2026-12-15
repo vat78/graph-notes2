@@ -9,6 +9,7 @@ const apiToken = 'test-access-key-'.repeat(3);
 const authorization = `Bearer ${apiToken}`;
 import type { ChangeOperation, Note, NoteType } from '@my-notes/shared/notes';
 import type { PushResult } from '@my-notes/shared/sync';
+import { SyncStore } from './sync-store.js';
 
 const stamp = {
   createdAt: '2026-12-06T10:00:00Z',
@@ -55,6 +56,43 @@ function operation(
     record,
   };
 }
+
+test('user merge can redirect authorship before deletion; invalid authors and early deletion are rejected', () => {
+  const store = new SyncStore(':memory:');
+  const push = (record: Note | NoteType, entity: ChangeOperation['entity'] = 'note') => {
+    const result = store.push(operation(record, entity));
+    assert.equal(result.status, 'accepted', JSON.stringify(result));
+    if (result.status !== 'accepted') throw new Error('Expected acceptance');
+    return result.change.record;
+  };
+  try {
+    push(plain, 'noteType');
+    push(userType, 'noteType');
+    push(user);
+    const source = push({
+      ...user,
+      id: 'duplicate-user',
+      title: 'Duplicate',
+      text: '[[duplicate-user]]',
+    }) as Note;
+    const target = push({ ...user, id: 'retained-user', title: 'Retained' }) as Note;
+    const authored = push({ ...note, authorId: source.id }) as Note;
+    const tombstone = { ...source, deletedAt: source.updatedAt };
+    assert.equal(store.push(operation(tombstone)).status, 'rejected');
+    for (const authorId of ['missing', authored.id])
+      assert.equal(store.push(operation({ ...authored, authorId })).status, 'rejected');
+    const redirected = push({ ...authored, authorId: target.id }) as Note;
+    assert.equal(redirected.authorId, target.id);
+    push(tombstone);
+    assert.equal(store.push(operation({ ...redirected, authorId: source.id })).status, 'rejected');
+    assert.equal(
+      store.push(operation({ ...redirected, typeId: userType.id, title: 'Changed type' })).status,
+      'rejected',
+    );
+  } finally {
+    store.close();
+  }
+});
 
 test('HTTP exchange persists revisions, receipts and ordered tombstones across server restart', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'notes-server-'));

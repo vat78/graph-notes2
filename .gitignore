@@ -11,3 +11,4 @@ build/
 local.properties
 data/
 /apps/server/config.local.json
+anytype-import/

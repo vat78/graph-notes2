@@ -4,6 +4,7 @@ import {
   TYPE_NOTE,
   TYPE_TASK,
   TYPE_TECHNICAL,
+  DEMO_USER,
   LocalNotes,
   defaultNoteStart,
   type CsvImportResult,
@@ -28,6 +29,8 @@ import { TaskWorkspace } from './TaskWorkspace';
 import { DirectoryWorkspace } from './DirectoryWorkspace';
 import { ParentSelect } from './ParentSelect';
 import { directories, type AppView } from './directories';
+import { MergeRecordDialog } from './MergeRecordDialog';
+import { TaskIcon } from './TaskIcon';
 
 let opening: Promise<LocalNotes> | undefined;
 type Snapshot = Awaited<ReturnType<LocalNotes['snapshot']>>;
@@ -67,6 +70,7 @@ export function LocalWorkspace({
   const importInput = useRef<HTMLInputElement>(null);
   const syncRunning = useRef(false);
   const [editBase, setEditBase] = useState<Note>();
+  const [mergeRecord, setMergeRecord] = useState<Note>();
   const editing = editBase?.id;
   const [editorVersion, setEditorVersion] = useState(0);
   const [draft, setDraft] = useState<NoteInput>({
@@ -263,6 +267,20 @@ export function LocalWorkspace({
   }
   return (
     <section className="workspace" aria-label="Содержимое раздела">
+      {mergeRecord && data && service && (
+        <MergeRecordDialog
+          record={mergeRecord}
+          notes={data.notes}
+          service={service}
+          onCancel={() => setMergeRecord(undefined)}
+          onMerged={async (target) => {
+            setData(await service.snapshot());
+            if (editing === mergeRecord.id) resetNote();
+            setMergeRecord(undefined);
+            setRecordTarget(target.id);
+          }}
+        />
+      )}
       {data && <NoteAlarms notes={data.notes} />}
       {view === 'records' && <h2>Локальные записи</h2>}
       {error && (
@@ -710,16 +728,6 @@ export function LocalWorkspace({
                       type="button"
                       className="secondary"
                       disabled={busy}
-                      onClick={() => edit(note)}
-                    >
-                      Редактировать{note.title ? `: ${note.title}` : ''}
-                    </button>
-                  )}
-                  {note.typeId !== TYPE_TECHNICAL && (
-                    <button
-                      type="button"
-                      className="secondary"
-                      disabled={busy}
                       onClick={() =>
                         void save(
                           () => service.deleteNote(note.id),
@@ -730,6 +738,32 @@ export function LocalWorkspace({
                       }
                     >
                       Удалить{note.title ? `: ${note.title}` : ''}
+                    </button>
+                  )}
+                  {![TYPE_NOTE, TYPE_TECHNICAL].includes(note.typeId) && (
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={busy || note.id === DEMO_USER}
+                      title={
+                        note.id === DEMO_USER
+                          ? 'Тестовый пользователь нужен для работы прототипа'
+                          : 'Объединить'
+                      }
+                      onClick={() => setMergeRecord(note)}
+                    >
+                      <TaskIcon kind="merge" />
+                      Объединить{note.title ? `: ${note.title}` : ''}
+                    </button>
+                  )}
+                  {note.typeId !== TYPE_TECHNICAL && (
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={busy}
+                      onClick={() => edit(note)}
+                    >
+                      Редактировать{note.title ? `: ${note.title}` : ''}
                     </button>
                   )}
                 </li>

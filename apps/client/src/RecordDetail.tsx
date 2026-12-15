@@ -5,6 +5,7 @@ import {
   defaultNoteStart,
   TYPE_TASK,
   TYPE_TECHNICAL,
+  TYPE_NOTE,
   type LocalNotes,
   type NoteInput,
 } from '@my-notes/shared/local-notes';
@@ -20,6 +21,7 @@ import { NoteEditDialog } from './NoteEditDialog';
 import { ParentSelect } from './ParentSelect';
 import { parentNote, parentPath } from './parent-options';
 import { recordRelations } from './record-relations';
+import { MergeRecordDialog } from './MergeRecordDialog';
 
 function messageInk(color: string) {
   const rgb = [1, 3, 5].map((start) => Number.parseInt(color.slice(start, start + 2), 16) / 255);
@@ -86,6 +88,7 @@ export function RecordDetail({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(false);
+  const [merging, setMerging] = useState(false);
   const [confirmingDeletion, setConfirmingDeletion] = useState(false);
   const deleteDialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
@@ -251,6 +254,19 @@ export function RecordDetail({
       className="task-conversation"
       aria-label={`${isTask ? 'Задача' : 'Запись'}: ${record.title}`}
     >
+      {merging && (
+        <MergeRecordDialog
+          record={record}
+          notes={notes}
+          service={service}
+          onCancel={() => setMerging(false)}
+          onMerged={async (target) => {
+            await onChange();
+            setMerging(false);
+            onOpenReference(target);
+          }}
+        />
+      )}
       <dialog
         className="note-edit-dialog"
         ref={deleteDialog}
@@ -362,6 +378,22 @@ export function RecordDetail({
         >
           <TaskIcon kind="delete" />
         </button>
+        {![TYPE_NOTE, TYPE_TECHNICAL].includes(record.typeId) && (
+          <button
+            type="button"
+            className="task-icon-button"
+            aria-label="Объединить"
+            title={
+              record.id === DEMO_USER
+                ? 'Тестовый пользователь нужен для работы прототипа'
+                : 'Объединить'
+            }
+            disabled={saving || sending || editing || record.id === DEMO_USER}
+            onClick={() => setMerging(true)}
+          >
+            <TaskIcon kind="merge" />
+          </button>
+        )}
         <button
           type="button"
           className="task-icon-button"
