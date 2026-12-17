@@ -1,5 +1,13 @@
 import type { NotePeriod } from './note-time';
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useReducer,
+  useRef,
+  useState,
+} from 'react';
 import { TYPE_TASK, type LocalNotes } from '@my-notes/shared/local-notes';
 import type { Note, NoteReference, NoteType } from '@my-notes/shared/notes';
 import { TaskList } from './TaskList';
@@ -54,10 +62,6 @@ export function TaskWorkspace({
         ? stored.expanded.filter((id: unknown) => typeof id === 'string')
         : [],
     );
-    if (narrowTree && selectedId) {
-      const selected = notes.find((note) => note.id === selectedId && !note.deletedAt);
-      if (selected) for (const id of taskAncestors(selected, notes)) expanded.add(id);
-    }
     return { selectedId, expanded };
   });
   const [detailVisit, setDetailVisit] = useState(initialSelectedId ? projectVisit : undefined);
@@ -68,13 +72,19 @@ export function TaskWorkspace({
   const task = notes.find(
     (note) => note.id === selectedId && note.typeId === TYPE_TASK && !note.deletedAt,
   );
-  const detail = narrowTree && detailVisit !== projectVisit ? undefined : task;
+  // A card shown on a wide screen stays open if the window narrows during this visit.
+  if (!narrowTree && task && detailVisit !== projectVisit) setDetailVisit(projectVisit);
+  const detail = !narrowTree || detailVisit === projectVisit ? task : undefined;
   const composer = (detail && composers[detail.id]) || emptyTaskComposer;
   useEffect(() => {
     if (tree) saveViewPreference(projectTreeKey, { selectedId: task?.id, expanded: [...expanded] });
   }, [tree, task?.id, expanded]);
-  useEffect(() => {
+  const revealSelectedTask = useEffectEvent(() => {
+    if (task) revealInTree(task);
+  });
+  useLayoutEffect(() => {
     if (!narrowTree || detail || !task?.id) return;
+    revealSelectedTask();
     const frame = requestAnimationFrame(() =>
       sidebar.current
         ?.querySelector('.project-task[aria-current="true"]')
@@ -88,10 +98,12 @@ export function TaskWorkspace({
   }
   function revealInTree(saved: Note) {
     if (!tree) return;
-    setViewState((current) => ({
-      ...current,
-      expanded: new Set([...current.expanded, ...taskAncestors(saved, notes)]),
-    }));
+    const ancestors = [...taskAncestors(saved, notes)];
+    setViewState((current) => {
+      const missing = ancestors.filter((id) => !current.expanded.has(id));
+      if (!missing.length) return current;
+      return { ...current, expanded: new Set([...current.expanded, ...missing]) };
+    });
   }
   const closeDetail = useCallback(() => {
     setDetailVisit(undefined);
