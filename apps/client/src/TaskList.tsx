@@ -6,6 +6,7 @@ import { ProjectTree } from './ProjectTree';
 import { TaskRow } from './TaskRow';
 import { TaskIcon } from './TaskIcon';
 import { TitleSearch } from './TitleSearch';
+import { readViewPreference, saveViewPreference } from './view-preferences';
 
 const periodLabels: Record<TaskPeriod, string> = {
   today: 'Сегодня',
@@ -32,9 +33,21 @@ export function TaskList({
   expanded: ReadonlySet<string>;
   onToggle: (id: string) => void;
 }) {
-  const [period, setPeriod] = useState<TaskPeriod>(tree ? 'all' : 'week');
-  const [showCompleted, setShowCompleted] = useState(false);
-  const [query, setQuery] = useState('');
+  const filtersKey = tree ? 'projectListFilters' : 'taskListFilters';
+  const [filters, setFilters] = useState<TaskFilters>(() => {
+    const stored = readViewPreference(filtersKey);
+    const period =
+      typeof stored.period === 'string' && Object.hasOwn(periodLabels, stored.period)
+        ? (stored.period as TaskPeriod)
+        : 'week';
+    return {
+      period: tree ? 'all' : period,
+      showCompleted: stored.showCompleted === true,
+      query: typeof stored.query === 'string' ? stored.query : '',
+    };
+  });
+  const { period, showCompleted, query = '' } = filters;
+  useEffect(() => saveViewPreference(filtersKey, filters), [filtersKey, filters]);
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
@@ -55,14 +68,17 @@ export function TaskList({
     };
   }, []);
   const filtering = !!query.trim();
-  const filters: TaskFilters = { period: tree ? 'all' : period, showCompleted, query };
   const tasks = tree ? [] : selectTasks(notes, filters, now);
   const branches = tree ? projectTree(notes, filters, now) : [];
   return (
     <>
       <fieldset className="task-filters" aria-label={tree ? 'Фильтры проектов' : 'Фильтры задач'}>
         <div className="task-search">
-          <TitleSearch label="Поиск по названию" query={query} onChange={setQuery} />
+          <TitleSearch
+            label="Поиск по названию"
+            query={query}
+            onChange={(query) => setFilters({ ...filters, query })}
+          />
         </div>
         {!tree && (
           <label className="task-filter" title="По дате">
@@ -72,7 +88,9 @@ export function TaskList({
             <select
               aria-label="По дате"
               value={period}
-              onChange={(event) => setPeriod(event.target.value as TaskPeriod)}
+              onChange={(event) =>
+                setFilters({ ...filters, period: event.target.value as TaskPeriod })
+              }
             >
               <option value="today">Сегодня</option>
               <option value="week">На этой неделе</option>
@@ -88,7 +106,7 @@ export function TaskList({
           aria-label="Показывать завершённые"
           title="Показывать завершённые"
           aria-pressed={showCompleted}
-          onClick={() => setShowCompleted(!showCompleted)}
+          onClick={() => setFilters({ ...filters, showCompleted: !showCompleted })}
         >
           <TaskIcon kind="done" />
         </button>

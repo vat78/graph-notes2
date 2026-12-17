@@ -45,6 +45,8 @@ const newType = (): TypeInput => ({
 });
 export function LocalWorkspace({
   view,
+  narrow,
+  projectVisit,
   address,
   apiToken,
   onApiTokenChange,
@@ -52,6 +54,8 @@ export function LocalWorkspace({
   onViewChange,
 }: {
   view: AppView;
+  narrow: boolean;
+  projectVisit: number;
   address: string;
   apiToken: string;
   onApiTokenChange: (value: string) => void;
@@ -317,6 +321,8 @@ export function LocalWorkspace({
         <TaskWorkspace
           key={view}
           tree={view === 'projects'}
+          narrow={narrow}
+          projectVisit={projectVisit}
           initialSelectedId={recordTarget}
           notes={data.notes}
           types={data.types}

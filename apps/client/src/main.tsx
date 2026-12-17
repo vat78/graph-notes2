@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Capacitor } from '@capacitor/core';
 import { isHealthResponse } from '@my-notes/shared/health';
@@ -29,9 +29,22 @@ const viewIcons = {
   records: 'records',
 } as const;
 
+const narrowScreen = window.matchMedia('(max-width: 859px)');
+
+function subscribeToScreenWidth(onChange: () => void) {
+  narrowScreen.addEventListener('change', onChange);
+  return () => narrowScreen.removeEventListener('change', onChange);
+}
+
+function isNarrowScreen() {
+  return narrowScreen.matches;
+}
+
 function App() {
   const [view, setView] = useState<(typeof views)[number]>('tasks');
-  const [home, setHome] = useState(() => window.matchMedia('(max-width: 859px)').matches);
+  const [home, setHome] = useState(isNarrowScreen);
+  const narrow = useSyncExternalStore(subscribeToScreenWidth, isNarrowScreen);
+  const [projectVisit, setProjectVisit] = useState(0);
   const navigation = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -40,6 +53,7 @@ function App() {
     else heading.current?.focus();
   }, [view, home]);
   function openView(next: AppView) {
+    if (narrow && home && next === 'projects') setProjectVisit((visit) => visit + 1);
     setView(next);
     setHome(false);
   }
@@ -123,6 +137,8 @@ function App() {
         )}
         <LocalWorkspace
           view={view}
+          narrow={narrow}
+          projectVisit={projectVisit}
           onViewChange={openView}
           address={address}
           apiToken={apiToken}

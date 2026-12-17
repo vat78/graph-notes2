@@ -1,5 +1,5 @@
 import type { NotePeriod } from './note-time';
-import { useEffect, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { TYPE_TASK, type LocalNotes } from '@my-notes/shared/local-notes';
 import type { Note, NoteReference, NoteType } from '@my-notes/shared/notes';
 import { TaskList } from './TaskList';
@@ -7,6 +7,19 @@ import { RecordDetail } from './RecordDetail';
 import { CreateRecordDialog } from './CreateRecordDialog';
 import { recordFeed } from './record-feed';
 import { emptyTaskComposer, taskComposers } from './task-composer';
+import { readViewPreference, saveViewPreference } from './view-preferences';
+
+const projectTreeKey = 'projectTreeState';
+
+function taskAncestors(task: Note, notes: Note[]): Set<string> {
+  const ancestors = new Set<string>();
+  let parentId = task.parentId;
+  while (parentId && !ancestors.has(parentId)) {
+    ancestors.add(parentId);
+    parentId = notes.find((note) => note.id === parentId)?.parentId;
+  }
+  return ancestors;
+}
 
 export function TaskWorkspace({
   notes,
@@ -16,6 +29,8 @@ export function TaskWorkspace({
   onChange,
   onShowRecord,
   tree = false,
+  narrow,
+  projectVisit,
   initialSelectedId,
 }: {
   notes: Note[];
@@ -25,26 +40,63 @@ export function TaskWorkspace({
   onChange: () => Promise<void>;
   onShowRecord: (note: Note) => void;
   tree?: boolean;
+  narrow: boolean;
+  projectVisit: number;
   initialSelectedId?: string;
 }) {
-  const [selectedId, setSelectedId] = useState<string | undefined>(initialSelectedId);
+  const narrowTree = tree && narrow;
+  const [{ selectedId, expanded }, setViewState] = useState(() => {
+    const stored = tree ? readViewPreference(projectTreeKey) : {};
+    const selectedId =
+      initialSelectedId ?? (typeof stored.selectedId === 'string' ? stored.selectedId : undefined);
+    const expanded = new Set<string>(
+      Array.isArray(stored.expanded)
+        ? stored.expanded.filter((id: unknown) => typeof id === 'string')
+        : [],
+    );
+    if (narrowTree && selectedId) {
+      const selected = notes.find((note) => note.id === selectedId && !note.deletedAt);
+      if (selected) for (const id of taskAncestors(selected, notes)) expanded.add(id);
+    }
+    return { selectedId, expanded };
+  });
+  const [detailVisit, setDetailVisit] = useState(initialSelectedId ? projectVisit : undefined);
   const [creating, setCreating] = useState<{ parent?: Note }>();
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [composers, dispatch] = useReducer(taskComposers, {});
   const sendingTasks = useRef(new Set<string>());
+  const sidebar = useRef<HTMLDivElement>(null);
   const task = notes.find(
     (note) => note.id === selectedId && note.typeId === TYPE_TASK && !note.deletedAt,
   );
-  const composer = (task && composers[task.id]) || emptyTaskComposer;
-  function revealInTree(saved: Note) {
-    const ancestors = new Set<string>();
-    let parentId = saved.parentId;
-    while (parentId && !ancestors.has(parentId)) {
-      ancestors.add(parentId);
-      parentId = notes.find((note) => note.id === parentId)?.parentId;
-    }
-    setExpanded((current) => new Set([...current, ...ancestors]));
+  const detail = narrowTree && detailVisit !== projectVisit ? undefined : task;
+  const composer = (detail && composers[detail.id]) || emptyTaskComposer;
+  useEffect(() => {
+    if (tree) saveViewPreference(projectTreeKey, { selectedId: task?.id, expanded: [...expanded] });
+  }, [tree, task?.id, expanded]);
+  useEffect(() => {
+    if (!narrowTree || detail || !task?.id) return;
+    const frame = requestAnimationFrame(() =>
+      sidebar.current
+        ?.querySelector('.project-task[aria-current="true"]')
+        ?.scrollIntoView({ block: 'center' }),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [narrowTree, projectVisit, detail, task?.id]);
+  function selectTask(id: string) {
+    setViewState((current) => ({ ...current, selectedId: id }));
+    setDetailVisit(projectVisit);
   }
+  function revealInTree(saved: Note) {
+    if (!tree) return;
+    setViewState((current) => ({
+      ...current,
+      expanded: new Set([...current.expanded, ...taskAncestors(saved, notes)]),
+    }));
+  }
+  const closeDetail = useCallback(() => {
+    setDetailVisit(undefined);
+    if (!narrowTree) setViewState((current) => ({ ...current, selectedId: undefined }));
+  }, [narrowTree]);
   async function send(taskId: string, text: string, period: NotePeriod) {
     if (sendingTasks.current.has(taskId) || !text.trim()) return false;
     sendingTasks.current.add(taskId);
@@ -64,7 +116,7 @@ export function TaskWorkspace({
     }
   }
   useEffect(() => {
-    if (!task) return;
+    if (!detail) return;
     const back = (event: KeyboardEvent) => {
       if (
         event.key === 'Escape' &&
@@ -72,13 +124,13 @@ export function TaskWorkspace({
         event.target instanceof HTMLElement &&
         !event.target.closest('dialog,input,textarea,select,[contenteditable="true"]')
       )
-        setSelectedId(undefined);
+        closeDetail();
     };
     window.addEventListener('keydown', back);
     return () => window.removeEventListener('keydown', back);
-  }, [task]);
+  }, [detail, closeDetail]);
   return (
-    <div className="task-layout" data-open={!!task}>
+    <div className="task-layout" data-open={!!detail}>
       {creating && (
         <CreateRecordDialog
           parent={creating.parent}
@@ -89,54 +141,56 @@ export function TaskWorkspace({
           onSaved={async (created) => {
             await onChange();
             revealInTree(created);
-            setSelectedId(created.id);
+            selectTask(created.id);
             setCreating(undefined);
           }}
         />
       )}
-      <div className="task-sidebar">
+      <div className="task-sidebar" ref={sidebar}>
         <TaskList
           notes={notes}
           selectedId={task?.id}
-          onSelect={setSelectedId}
+          onSelect={selectTask}
           tree={tree}
           onCreateTask={() => setCreating({})}
           expanded={expanded}
           onToggle={(id) =>
-            setExpanded((current) => {
-              const next = new Set(current);
+            setViewState((current) => {
+              const next = new Set(current.expanded);
               if (next.has(id)) next.delete(id);
               else next.add(id);
-              return next;
+              return { ...current, expanded: next };
             })
           }
         />
       </div>
       <div className="task-detail-pane">
-        {task ? (
+        {detail ? (
           <RecordDetail
-            key={task.id}
-            record={task}
-            feed={recordFeed(task.id, notes, types, references)}
+            key={detail.id}
+            record={detail}
+            feed={recordFeed(detail.id, notes, types, references)}
             notes={notes}
             types={types}
             references={references}
             service={service}
             onChange={onChange}
             onRecordSaved={revealInTree}
-            onBack={() => setSelectedId(undefined)}
-            onCreateSubtask={() => setCreating({ parent: task })}
+            onBack={closeDetail}
+            onCreateSubtask={() => setCreating({ parent: detail })}
             period={composer.period}
-            onPeriodChange={(period) => dispatch({ type: 'period', taskId: task.id, period })}
+            onPeriodChange={(period) => dispatch({ type: 'period', taskId: detail.id, period })}
             text={composer.text}
             composerVersion={composer.version}
             sending={composer.sending}
             sendError={composer.error}
-            onTextChange={(text) => dispatch({ type: 'edit', taskId: task.id, text })}
-            onSend={(period) => send(task.id, composer.text, period)}
+            onTextChange={(text) => dispatch({ type: 'edit', taskId: detail.id, text })}
+            onSend={(period) => send(detail.id, composer.text, period)}
             onOpenReference={(note) => {
-              if (note.typeId === TYPE_TASK) setSelectedId(note.id);
-              else onShowRecord(note);
+              if (note.typeId === TYPE_TASK) {
+                if (narrowTree) revealInTree(note);
+                selectTask(note.id);
+              } else onShowRecord(note);
             }}
           />
         ) : (
