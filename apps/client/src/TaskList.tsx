@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
-import { TYPE_USER } from '@my-notes/shared/local-notes';
 import type { Note } from '@my-notes/shared/notes';
-import { selectTasks, type TaskPeriod } from './task-list';
+import { selectTasks, type TaskFilters, type TaskPeriod } from './task-list';
 import { projectTree } from './project-tree';
 import { ProjectTree } from './ProjectTree';
 import { TaskRow } from './TaskRow';
-
 import { TaskIcon } from './TaskIcon';
+import { TitleSearch } from './TitleSearch';
 
 const periodLabels: Record<TaskPeriod, string> = {
   today: 'Сегодня',
@@ -35,7 +34,7 @@ export function TaskList({
 }) {
   const [period, setPeriod] = useState<TaskPeriod>(tree ? 'all' : 'week');
   const [showCompleted, setShowCompleted] = useState(false);
-  const [authorId, setAuthorId] = useState('');
+  const [query, setQuery] = useState('');
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
@@ -55,16 +54,16 @@ export function TaskList({
       document.removeEventListener('visibilitychange', refresh);
     };
   }, []);
-  const authors = notes
-    .filter((note) => note.typeId === TYPE_USER && !note.deletedAt)
-    .sort((a, b) => (a.title ?? '').localeCompare(b.title ?? '', 'ru'));
-  const filters = { period: tree ? ('all' as const) : period, showCompleted, authorId };
-  const tasks = selectTasks(notes, filters, now);
+  const filtering = !!query.trim();
+  const filters: TaskFilters = { period: tree ? 'all' : period, showCompleted, query };
+  const tasks = tree ? [] : selectTasks(notes, filters, now);
   const branches = tree ? projectTree(notes, filters, now) : [];
-  const authorLabel = authors.find((author) => author.id === authorId)?.title ?? 'Все авторы';
   return (
     <>
-      <fieldset className="task-filters" aria-label="Фильтры задач">
+      <fieldset className="task-filters" aria-label={tree ? 'Фильтры проектов' : 'Фильтры задач'}>
+        <div className="task-search">
+          <TitleSearch label="Поиск по названию" query={query} onChange={setQuery} />
+        </div>
         {!tree && (
           <label className="task-filter" title="По дате">
             <TaskIcon kind="calendar" />
@@ -83,27 +82,6 @@ export function TaskList({
             </select>
           </label>
         )}
-        <label
-          className="task-filter"
-          title={`По автору: ${authorLabel}`}
-          data-active={authorId !== ''}
-        >
-          <TaskIcon kind="author" />
-          <span>{authorLabel}</span>
-          <TaskIcon kind="down" />
-          <select
-            aria-label="По автору"
-            value={authorId}
-            onChange={(event) => setAuthorId(event.target.value)}
-          >
-            <option value="">Все</option>
-            {authors.map((author) => (
-              <option key={author.id} value={author.id}>
-                {author.title}
-              </option>
-            ))}
-          </select>
-        </label>
         <button
           type="button"
           className="task-completed-filter"
@@ -124,18 +102,15 @@ export function TaskList({
           <TaskIcon kind="add" />
         </button>
       </fieldset>
-      {tree ? (
-        branches.length ? (
-          <ProjectTree
-            branches={branches}
-            selectedId={selectedId}
-            onSelect={onSelect}
-            expanded={expanded}
-            onToggle={onToggle}
-          />
-        ) : (
-          <p className="task-empty">Нет задач по выбранным фильтрам.</p>
-        )
+      {branches.length ? (
+        <ProjectTree
+          branches={branches}
+          selectedId={selectedId}
+          onSelect={onSelect}
+          expanded={expanded}
+          filtering={filtering}
+          onToggle={onToggle}
+        />
       ) : tasks.length ? (
         <ul className="task-list">
           {tasks.map((task) => (
@@ -148,7 +123,9 @@ export function TaskList({
           ))}
         </ul>
       ) : (
-        <p className="task-empty">Нет задач по выбранным фильтрам.</p>
+        <output className="task-empty">
+          {filtering ? 'Ничего не найдено' : 'Нет задач по выбранным фильтрам.'}
+        </output>
       )}
     </>
   );

@@ -8,12 +8,14 @@ export function ProjectTree({
   selectedId,
   onSelect,
   expanded,
+  filtering,
   onToggle,
 }: {
   branches: TaskBranch[];
   selectedId?: string;
   onSelect: (id: string) => void;
   expanded: ReadonlySet<string>;
+  filtering: boolean;
   onToggle: (id: string) => void;
 }) {
   const prefix = useId();
@@ -21,7 +23,7 @@ export function ProjectTree({
     return (
       <ul className="project-tree" id={id} aria-label={id ? undefined : 'Дерево задач'}>
         {items.map(({ task, children }) => {
-          const open = expanded.has(task.id);
+          const open = filtering || expanded.has(task.id);
           const childId = `${prefix}-${task.id}`;
           return (
             <li key={task.id}>
@@ -35,6 +37,7 @@ export function ProjectTree({
                     aria-label={`${open ? 'Свернуть' : 'Раскрыть'} подзадачи: ${task.title}`}
                     aria-expanded={open}
                     aria-controls={open ? childId : undefined}
+                    disabled={filtering}
                     onClick={() => onToggle(task.id)}
                   >
                     <TaskIcon kind="down" />

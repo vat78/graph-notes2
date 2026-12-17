@@ -69,6 +69,22 @@ describe('project tree', () => {
     );
     assert.deepEqual(projectTree(notes, { ...filters, authorId: 'missing' }, now), []);
   });
+  it('keeps the full path to a title match and prunes the rest of the tree', () => {
+    const notes = [
+      task('root'),
+      task('middle', { parentId: 'root' }),
+      task('matching', { parentId: 'middle', title: 'Оплатить Т-Банк' }),
+      task('child', { parentId: 'matching' }),
+      task('sibling', { parentId: 'root' }),
+      task('unrelated'),
+    ];
+    assert.deepEqual(structure(projectTree(notes, { ...filters, query: 'т-банк' }, now)), [
+      ['root', [['middle', [['matching', []]]]]],
+    ]);
+    assert.deepEqual(structure(projectTree(notes, { ...filters, query: 'root' }, now)), [
+      ['root', []],
+    ]);
+  });
   it('shows completed tasks on request and never includes deleted tasks or other types', () => {
     const notes = [
       task('root'),

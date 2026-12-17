@@ -2,7 +2,12 @@ import { TYPE_TASK } from '@my-notes/shared/local-notes';
 import type { Note } from '@my-notes/shared/notes';
 
 export type TaskPeriod = 'today' | 'week' | 'month' | 'undated' | 'all';
-export type TaskFilters = { period: TaskPeriod; showCompleted: boolean; authorId: string };
+export type TaskFilters = {
+  period: TaskPeriod;
+  showCompleted: boolean;
+  authorId?: string;
+  query?: string;
+};
 
 export function taskDueDate(task: Note): string | undefined {
   const value = task.fieldValues['field-due-date'];
@@ -21,6 +26,7 @@ export function selectTasks(notes: Note[], filters: TaskFilters, now: Date): Not
 }
 
 export function filterTasks(notes: Note[], filters: TaskFilters, now: Date): Note[] {
+  const search = filters.query?.trim().toLocaleLowerCase('ru');
   const today = localDate(now);
   const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
@@ -33,6 +39,7 @@ export function filterTasks(notes: Note[], filters: TaskFilters, now: Date): Not
       if (task.typeId !== TYPE_TASK || task.deletedAt) return false;
       if (!filters.showCompleted && task.fieldValues['field-closed'] === true) return false;
       if (filters.authorId && task.authorId !== filters.authorId) return false;
+      if (search && !(task.title ?? '').toLocaleLowerCase('ru').includes(search)) return false;
       const due = taskDueDate(task);
       switch (filters.period) {
         case 'today':

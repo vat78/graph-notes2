@@ -105,6 +105,26 @@ describe('task list', () => {
     );
     assert.deepEqual(selectTasks(notes, { ...defaults, authorId: 'missing' }, now), []);
   });
+  it('matches a title substring while keeping the date, completion and leaf filters', () => {
+    const note = { title: 'Оплатить Т-Банк' };
+    const notes = [
+      task('parent', '2026-12-06', note),
+      task('child', '2026-12-06', { parentId: 'parent', text: note.title }),
+      task('matching', '2026-12-06', note),
+      task('later', '2026-12-07', note),
+      task('closed', undefined, {
+        ...note,
+        fieldValues: { 'field-due-date': '2026-12-06', 'field-closed': true },
+      }),
+    ];
+    const filters = { ...defaults, query: '  т-БАНК  ' };
+    assert.deepEqual(ids(selectTasks(notes, filters, now)), ['matching']);
+    assert.deepEqual(ids(selectTasks(notes, { ...filters, query: 'ТБанк' }, now)), []);
+    assert.deepEqual(
+      selectTasks(notes, { ...filters, query: ' ' }, now),
+      selectTasks(notes, defaults, now),
+    );
+  });
   it('uses the device calendar date near midnight rather than the UTC date', () => {
     const local = new Date(2026, 11, 6, 0, 15);
     assert.deepEqual(

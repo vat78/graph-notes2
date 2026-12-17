@@ -136,7 +136,7 @@ export function MergeRecordDialog({
               size={Math.max(2, Math.min(6, candidates.length))}
               value={candidates[selected]?.id ?? ''}
               onChange={(event) =>
-                setTarget(candidates.find((note) => note.id === event.target.value))
+                setActive(candidates.findIndex((note) => note.id === event.target.value))
               }
               onClick={(event) => {
                 const option = event.target;
@@ -184,6 +184,15 @@ export function MergeRecordDialog({
         >
           Отмена
         </button>
+        {!target && (
+          <button
+            type="button"
+            disabled={!candidates.length}
+            onClick={() => setTarget(candidates[selected])}
+          >
+            Выбрать
+          </button>
+        )}
         {target && !merged && (
           <button
             type="button"

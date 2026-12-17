@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import type { Note, NoteType } from '@my-notes/shared/notes';
 import { directories, directoryTree, type DirectoryView, type RecordBranch } from './directories';
 import { TaskIcon } from './TaskIcon';
+import { TitleSearch } from './TitleSearch';
 
 export function DirectoryList({
   view,
@@ -85,25 +86,7 @@ export function DirectoryList({
   return (
     <>
       <div className="directory-filters">
-        <label>
-          <span className="sr-only">{config.searchLabel}</span>
-          <input
-            type="search"
-            placeholder={config.searchLabel}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </label>
-        {query && (
-          <button
-            type="button"
-            className="task-icon-button"
-            aria-label="Сбросить поиск"
-            onClick={() => setQuery('')}
-          >
-            ×
-          </button>
-        )}
+        <TitleSearch label={config.searchLabel} query={query} onChange={setQuery} />
         <button
           type="button"
           className="task-icon-button directory-add"
@@ -118,7 +101,7 @@ export function DirectoryList({
       {branches.length ? (
         renderBranches(branches)
       ) : (
-        <output className="task-empty directory-empty">
+        <output className="task-empty">
           {filtering ? 'Ничего не найдено' : 'Записей пока нет'}
         </output>
       )}

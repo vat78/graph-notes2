@@ -546,6 +546,7 @@ main.app-shell {
 }
 .task-filters {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 14px 0;
@@ -553,6 +554,16 @@ main.app-shell {
   border: 0;
   border-bottom: 1px solid #e5ebe8;
   border-radius: 0;
+}
+.task-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+.task-filters:has(.task-filter) .task-search {
+  flex-basis: 100%;
 }
 .task-filter {
   position: relative;
@@ -594,19 +605,6 @@ main.app-shell {
 .task-filter:focus-within {
   outline: 3px solid #2a7dbe;
   outline-offset: 2px;
-}
-.task-filter[data-active='true'] {
-  background: #e1eee6;
-  color: #205b48;
-}
-@media (max-width: 360px) {
-  .task-filter:nth-of-type(2) {
-    flex: 0 0 48px;
-    gap: 0;
-  }
-  .task-filter:nth-of-type(2) span {
-    display: none;
-  }
 }
 .task-completed-filter {
   display: grid;
@@ -690,6 +688,7 @@ main.app-shell {
   text-decoration: line-through;
 }
 .task-empty {
+  display: block;
   padding: 48px 16px;
   text-align: center;
   color: #7a8982;
@@ -1048,20 +1047,17 @@ fieldset:disabled .reference-editor-input {
   background: white;
   border-bottom: 1px solid #e5ebe8;
 }
-.directory-filters label {
+.title-search {
   flex: 1;
   min-width: 0;
   margin: 0;
 }
-.directory-filters input {
+.title-search input {
   margin: 0;
 }
 .directory-add {
   background: #205b48;
   color: white;
-}
-.directory-empty {
-  display: block;
 }
 .directory-record {
   grid-template-columns: 36px minmax(0, 1fr);

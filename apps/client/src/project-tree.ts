@@ -7,7 +7,7 @@ export interface TaskBranch {
 }
 
 export function projectTree(notes: Note[], filters: TaskFilters, now: Date): TaskBranch[] {
-  const tasks = filterTasks(notes, { period: 'all', showCompleted: true, authorId: '' }, now);
+  const tasks = filterTasks(notes, { period: 'all', showCompleted: true }, now);
   const byId = new Map(tasks.map((task) => [task.id, task]));
   const included = new Set<string>();
   for (const match of filterTasks(notes, filters, now)) {
