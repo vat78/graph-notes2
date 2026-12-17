@@ -15,6 +15,7 @@ export function TaskIcon({
     | 'circle'
     | 'hammer'
     | 'home'
+    | 'search'
     | 'projects'
     | 'firm'
     | 'tag'
@@ -27,6 +28,7 @@ export function TaskIcon({
     history: 'M3 11a9 9 0 1 1 2.6 7.4M3 4v7h7M12 7v5l3 2',
     hierarchy: 'M9 3h6v5H9V3ZM3 16h6v5H3v-5Zm12 0h6v5h-6v-5ZM12 8v4M6 16v-4h12v4',
     home: 'm3 10 9-7 9 7M5 9v12h5v-7h4v7h5V9',
+    search: 'M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0Zm-1.8 4.2L21 21',
     projects: 'M3 7h6l2 3h10v11H3V7Zm0 0V4h7l2 3h9v3',
     firm: 'M4 21V3h12v18M16 10h4v11M2 21h20M8 7h4M8 11h4M8 15h4M8 21v-3h4v3',
     tag: 'm3 3 9 0 9 9-9 9-9-9V3Zm5 5h.01',

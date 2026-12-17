@@ -31,6 +31,7 @@ import { ParentSelect } from './ParentSelect';
 import { directories, type AppView } from './directories';
 import { MergeRecordDialog } from './MergeRecordDialog';
 import { TaskIcon } from './TaskIcon';
+import { SearchWorkspace } from './SearchWorkspace';
 
 let opening: Promise<LocalNotes> | undefined;
 type Snapshot = Awaited<ReturnType<LocalNotes['snapshot']>>;
@@ -65,6 +66,7 @@ export function LocalWorkspace({
   const now = useCurrentTime();
   const [service, setService] = useState<LocalNotes>();
   const [data, setData] = useState<Snapshot>();
+  const [searchQuery, setSearchQuery] = useState('');
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
@@ -298,6 +300,14 @@ export function LocalWorkspace({
             ? 'Перезапустите приложение, чтобы повторить открытие хранилища.'
             : 'Открытие хранилища…'}
         </p>
+      ) : view === 'search' ? (
+        <SearchWorkspace
+          notes={data.notes}
+          types={data.types}
+          query={searchQuery}
+          onQueryChange={setSearchQuery}
+          onOpen={showRecord}
+        />
       ) : view === 'calendar' ? (
         <CalendarWorkspace
           notes={data.notes}

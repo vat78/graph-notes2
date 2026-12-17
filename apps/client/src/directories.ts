@@ -37,7 +37,7 @@ export const directories = {
 } as const;
 
 export type DirectoryView = keyof typeof directories;
-export type AppView = 'tasks' | 'projects' | DirectoryView | 'records' | 'calendar';
+export type AppView = 'tasks' | 'projects' | DirectoryView | 'records' | 'calendar' | 'search';
 
 export interface RecordBranch {
   note: Note;

@@ -17,6 +17,7 @@ const viewLabels: Record<AppView, string> = {
   firms: directories.firms.label,
   tags: directories.tags.label,
   records: 'Записи',
+  search: 'Полнотекстовый поиск',
 };
 
 const viewIcons = {
@@ -41,7 +42,7 @@ function isNarrowScreen() {
 }
 
 function App() {
-  const [view, setView] = useState<(typeof views)[number]>('tasks');
+  const [view, setView] = useState<AppView>('tasks');
   const [home, setHome] = useState(isNarrowScreen);
   const narrow = useSyncExternalStore(subscribeToScreenWidth, isNarrowScreen);
   const [projectVisit, setProjectVisit] = useState(0);
@@ -94,7 +95,20 @@ function App() {
   return (
     <main className="app-shell" data-home={home}>
       <nav ref={navigation} className="app-navigation" aria-label="Разделы приложения">
-        <h2>Мои заметки</h2>
+        <div className="app-navigation-header">
+          <h2>Мои заметки</h2>
+          <button
+            type="button"
+            className="navigation-search"
+            data-view="search"
+            aria-label={viewLabels.search}
+            aria-current={view === 'search' ? 'page' : undefined}
+            title={viewLabels.search}
+            onClick={() => openView('search')}
+          >
+            <TaskIcon kind="search" />
+          </button>
+        </div>
         <p className="navigation-hint">Выберите раздел</p>
         <ul>
           {views.map((item) => (
