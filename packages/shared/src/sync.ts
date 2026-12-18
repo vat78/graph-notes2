@@ -398,12 +398,14 @@ export class SyncClient {
         if (!operation) continue;
         const result = await this.transport.push(operation);
         if (result.status !== 'accepted') {
-          if (
+          const checkConflict =
             result.status === 'conflict' &&
             queued.entity === 'note' &&
-            isCheckedNote(queued.record as Note) &&
-            !retriedChecks.has(queued.entityId)
-          ) {
+            isCheckedNote(queued.record as Note);
+          // The initial pull can predate a new conflict, and a replayed receipt can
+          // predate that pull. Refresh the journal before choosing a server revision.
+          if (checkConflict) await this.pull();
+          if (checkConflict && !retriedChecks.has(queued.entityId)) {
             const merged = await this.store.transaction(async (tx) => {
               const local = await tx.getNote(queued.entityId);
               const problem = await tx.getMeta(`problem:${key('note', queued.entityId)}`);

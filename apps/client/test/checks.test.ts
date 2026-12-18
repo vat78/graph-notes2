@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { isCheckedNote, TYPE_CHECK, type LocalNotes } from '@my-notes/shared/local-notes';
 import { notesToCsv } from '@my-notes/shared/csv';
-import { resolveSyncConflict, SyncClient } from '@my-notes/shared/sync';
+import { resolveSyncConflict, SyncClient, type SyncTransport } from '@my-notes/shared/sync';
 import type { CheckRecurrence, Note } from '@my-notes/shared/notes';
 import { syncFixture } from './sync-fixture.ts';
 import { calendarEntries } from '../src/calendar.ts';
@@ -148,6 +148,101 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
       await fixture.close();
     }
   });
+
+  for (const scenario of ['concurrent change', 'replayed conflict'] as const) {
+    test(`${kind}: resolves a check against the current revision after a ${scenario}`, async () => {
+      const fixture = await syncFixture(kind);
+      const { server } = fixture;
+      const sync = (service: LocalNotes, transport: SyncTransport = server) =>
+        new SyncClient(service.store, transport).run();
+      try {
+        const a = await fixture.open(0);
+        let b = await fixture.open(1);
+        const check = await create(a, date(15));
+        await sync(a);
+        await sync(b);
+        fixture.clocks[0] = fixture.clocks[1] = '2026-12-15T06:30:00Z';
+        await a.markCheck(check.id, check.timestamp, 'success');
+        await sync(a);
+        await b.markCheck(check.id, check.timestamp, 'success');
+        const queued = (await b.snapshot()).operations;
+        const before = await onlyCheck(a);
+        const previousMark = server.requests.at(-1)!;
+        // Simulate another device publishing a resolved outcome for the same date.
+        async function publishDifferentOutcome() {
+          const result = await server.push({
+            ...previousMark,
+            operationId: crypto.randomUUID(),
+            baseRevisionId: before.revisionId,
+            record: {
+              ...before,
+              check: {
+                ...before.check,
+                results: [{ ...before.check.results[0], outcome: 'failure' }],
+              },
+            },
+          });
+          assert.equal(result.status, 'accepted');
+          return result.change.record.revisionId;
+        }
+
+        let latestRevision: string | null;
+        if (scenario === 'concurrent change') {
+          latestRevision = null;
+          await assert.rejects(
+            sync(b, {
+              pull: (cursor) => server.pull(cursor),
+              push: async (op) => {
+                latestRevision = await publishDifferentOutcome();
+                return server.push(op);
+              },
+            }),
+            /Конфликт версий/,
+          );
+        } else {
+          await assert.rejects(
+            sync(b, {
+              pull: (cursor) => server.pull(cursor),
+              push: async (op) => {
+                const receipt = await server.push(op);
+                assert.equal(receipt.status, 'conflict');
+                assert.equal(receipt.current?.revisionId, before.revisionId);
+                throw new Error('Ответ потерян');
+              },
+            }),
+            /Ответ потерян/,
+          );
+          latestRevision = await publishDifferentOutcome();
+          b = await fixture.open(1);
+          await assert.rejects(sync(b), /Конфликт версий/);
+          assert.equal(server.requests.at(-1)?.operationId, queued[0].operationId);
+        }
+
+        assert.ok(latestRevision);
+        b = await fixture.open(1);
+        const saved = await b.snapshot();
+        assert.deepEqual(saved.operations, queued);
+        const local = await onlyCheck(b);
+        assert.equal(local.check.results[0].outcome, 'success');
+        const issue = saved.syncIssues.at(-1);
+        assert.equal(issue?.result.status, 'conflict');
+        assert.equal(issue.result.current?.revisionId, latestRevision);
+        assert.ok(isCheckedNote(issue.result.current as Note));
+        assert.equal((issue.result.current as typeof local).check.results[0].outcome, 'failure');
+        await resolveSyncConflict(b.store, issue.id, {
+          settings: 'server',
+          outcomes: { [check.timestamp]: 'success' },
+          expectedLocal: local,
+        });
+        await sync(b);
+        await sync(a);
+        assert.equal((await b.snapshot()).operations.length, 0);
+        assert.equal((await onlyCheck(a)).check.results[0].outcome, 'success');
+      } finally {
+        await fixture.close();
+      }
+    });
+  }
 }
 
 test('calendar periods keep the anchor day, clock time and time zone', async () => {
