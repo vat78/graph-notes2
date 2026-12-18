@@ -1,21 +1,24 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import type { LocalNotes } from '@my-notes/shared/local-notes';
+import { TYPE_CHECK, type LocalNotes } from '@my-notes/shared/local-notes';
 import type { Note, NoteType } from '@my-notes/shared/notes';
 import { atMinute, calendarEntries, clockLabel, freeCalendarSlots, shiftDay } from './calendar';
 import { localDate, noteTimeLabel, type NotePeriod } from './note-time';
 import { NoteEditDialog } from './NoteEditDialog';
 import { parseReferences, referenceTarget } from '@my-notes/shared/references';
+import { outcomeLabels } from './CheckFields';
 
 export function CalendarWorkspace({
   notes,
   types,
   service,
   onChange,
+  onOpenCheck,
 }: {
   notes: Note[];
   types: NoteType[];
   service: LocalNotes;
   onChange: () => Promise<void>;
+  onOpenCheck: (note: Note) => void;
 }) {
   const [day, setDay] = useState(() => localDate());
   const [editing, setEditing] = useState<{ note?: Note; period?: NotePeriod }>();
@@ -94,37 +97,63 @@ export function CalendarWorkspace({
                 <span>+ Заметка</span>
               </button>
             ))}
-            {entries.map((entry) => (
-              <button
-                type="button"
-                key={entry.note.id}
-                className="calendar-note"
-                style={{
-                  top: Math.min(entry.top * 1.6, 2304 - 28),
-                  height: Math.max(28, (entry.displayBottom - entry.top) * 1.6),
-                  left: `${(entry.column / entry.columns) * 100}%`,
-                  width: `${100 / entry.columns}%`,
-                }}
-                title={noteTimeLabel(entry.note)}
-                aria-label={`Редактировать заметку: ${noteTimeLabel(entry.note)}`}
-                onClick={() => setEditing({ note: entry.note })}
-              >
-                <span className="calendar-note-time">
-                  {clockLabel(entry.top)}
-                  {entry.note.startedAt ? `–${clockLabel(entry.bottom)}` : ' · без начала'}
-                </span>
-                <span className="calendar-note-text">
-                  {parseReferences(entry.note.text || 'Пустая заметка', entry.note.textFormat)
-                    .map((part) =>
-                      part.kind === 'text'
-                        ? part.text
-                        : (referenceTarget(part.targetId, notes, types)?.title ??
-                          '[Недоступная запись]'),
-                    )
-                    .join('')}
-                </span>
-              </button>
-            ))}
+            {entries.map((entry) => {
+              const isCheck = entry.note.typeId === TYPE_CHECK;
+              const label = isCheck
+                ? [
+                    entry.note.title,
+                    clockLabel(entry.top),
+                    entry.outcome && outcomeLabels[entry.outcome],
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')
+                : noteTimeLabel(entry.note);
+              return (
+                <button
+                  type="button"
+                  key={JSON.stringify([entry.note.id, entry.timestamp])}
+                  className="calendar-note"
+                  data-check={isCheck || undefined}
+                  data-outcome={entry.outcome}
+                  style={{
+                    top: Math.min(entry.top * 1.6, 2304 - 28),
+                    height: Math.max(28, (entry.displayBottom - entry.top) * 1.6),
+                    left: `${(entry.column / entry.columns) * 100}%`,
+                    width: `${100 / entry.columns}%`,
+                  }}
+                  title={label}
+                  aria-label={
+                    isCheck ? `Открыть проверку ${label}` : `Редактировать заметку: ${label}`
+                  }
+                  onClick={() =>
+                    isCheck ? onOpenCheck(entry.note) : setEditing({ note: entry.note })
+                  }
+                >
+                  <span className="calendar-note-time">
+                    {clockLabel(entry.top)}
+                    {isCheck
+                      ? entry.outcome
+                        ? ` · ${outcomeLabels[entry.outcome]}`
+                        : ' · Проверка'
+                      : entry.note.startedAt
+                        ? `–${clockLabel(entry.bottom)}`
+                        : ' · без начала'}
+                  </span>
+                  <span className="calendar-note-text">
+                    {isCheck
+                      ? entry.note.title
+                      : parseReferences(entry.note.text || 'Пустая заметка', entry.note.textFormat)
+                          .map((part) =>
+                            part.kind === 'text'
+                              ? part.text
+                              : (referenceTarget(part.targetId, notes, types)?.title ??
+                                '[Недоступная запись]'),
+                          )
+                          .join('')}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
       </div>

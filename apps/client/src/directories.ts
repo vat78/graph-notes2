@@ -1,5 +1,5 @@
 import type { Note } from '@my-notes/shared/notes';
-import { TYPE_PAGE } from '@my-notes/shared/local-notes';
+import { TYPE_CHECK, TYPE_PAGE } from '@my-notes/shared/local-notes';
 
 export const directories = {
   people: {
@@ -44,12 +44,29 @@ export const directories = {
     placeholder: 'Выберите страницу',
     createLabel: 'Добавить страницу',
     createTitle: 'Новая страница',
+    createTextLabel: 'Текст страницы',
+    childLabel: '',
+  },
+  checks: {
+    label: 'Чек-листы',
+    typeIds: [TYPE_CHECK],
+    hierarchical: false,
+    searchLabel: 'Поиск проверки',
+    backLabel: 'К списку проверок',
+    placeholder: 'Выберите проверку',
+    createLabel: 'Добавить проверку',
+    createTitle: 'Новая проверка',
+    createTextLabel: 'Описание проверки',
     childLabel: '',
   },
 } as const;
 
 export type DirectoryView = keyof typeof directories;
 export type AppView = 'tasks' | 'projects' | DirectoryView | 'records' | 'calendar' | 'search';
+
+export function isDirectoryView(view: AppView): view is DirectoryView {
+  return Object.hasOwn(directories, view);
+}
 
 export interface RecordBranch {
   note: Note;

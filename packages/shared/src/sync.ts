@@ -1,5 +1,14 @@
 import type { ChangeOperation, LocalStore, LocalTransaction, Note, NoteType } from './notes.js';
 import { noteReferences } from './references.js';
+import {
+  TYPE_CHECK,
+  checkDifferences,
+  isCheckedNote,
+  mergeCheckResults,
+  validCheck,
+  type CheckChoices,
+  type CheckedNote,
+} from './checks.js';
 
 export interface ServerChange {
   sequence: number;
@@ -77,6 +86,11 @@ async function put(
 }
 
 export type ConflictResolution = 'local' | 'server';
+export type CheckResolution = {
+  settings: ConflictResolution;
+  outcomes: CheckChoices;
+  expectedLocal: Note;
+};
 
 interface RevisionChain {
   bases: (string | null)[];
@@ -99,6 +113,44 @@ function createUuid(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+async function replaceCheckQueue(
+  tx: LocalTransaction,
+  local: CheckedNote,
+  server: CheckedNote,
+  resolved: CheckedNote,
+  pending: ChangeOperation[],
+): Promise<ChangeOperation | undefined> {
+  const entityKey = key('note', local.id);
+  for (const operation of pending) await clearQueuedOperation(tx, operation.operationId);
+  await tx.putMeta(`problem:${entityKey}`, '');
+  await tx.putMeta(`chain:${entityKey}`, '');
+  if (
+    resolved.timestamp === server.timestamp &&
+    !checkDifferences(resolved, server).settings &&
+    JSON.stringify(resolved.check.results) === JSON.stringify(server.check.results)
+  ) {
+    await tx.putNote(server);
+    return;
+  }
+  const record: Note = {
+    ...resolved,
+    createdAt: server.createdAt,
+    updatedAt: new Date().toISOString(),
+    updatedById: local.updatedById,
+    deviceId: local.deviceId,
+    revisionId: server.revisionId,
+  };
+  const operation: ChangeOperation = {
+    ...pending[0],
+    operationId: createUuid(),
+    record,
+    baseRevisionId: server.revisionId,
+  };
+  await tx.putNote(record);
+  await tx.addOperation(operation);
+  return operation;
+}
+
 /**
  * Resolves an active conflict locally:
  * - 'local' rebases the entity's pending queue onto the newest known server revision.
@@ -107,7 +159,7 @@ function createUuid(): string {
 export async function resolveSyncConflict(
   store: LocalStore,
   id: string,
-  resolution: ConflictResolution,
+  resolution: ConflictResolution | CheckResolution,
 ): Promise<void> {
   await store.transaction(async (tx) => {
     const issues = await readSyncIssues(tx);
@@ -130,6 +182,29 @@ export async function resolveSyncConflict(
         : issue.result.status === 'conflict'
           ? issue.result.current
           : null;
+    const local = entity === 'note' ? await tx.getNote(entityId) : undefined;
+    const remote = entity === 'note' ? (server as Note | null) : null;
+    if (isCheckedNote(local) && !local.deletedAt && isCheckedNote(remote) && !remote.deletedAt) {
+      if (typeof resolution === 'string')
+        throw new Error('Выберите результаты для спорных сроков проверки.');
+      if (
+        issue.result.status !== 'conflict' ||
+        issue.result.current?.revisionId !== remote.revisionId ||
+        JSON.stringify(local) !== JSON.stringify(resolution.expectedLocal)
+      )
+        throw new Error('Варианты проверки изменились. Проверьте результаты и выберите заново.');
+      const differences = checkDifferences(local, remote);
+      for (const row of differences.results) {
+        const choice = resolution.outcomes[row.local.scheduledAt];
+        if (choice !== row.local.outcome && choice !== row.server.outcome)
+          throw new Error('Выберите результат для каждого спорного срока.');
+      }
+      const preferred = resolution.settings === 'local' ? local : remote;
+      const resolved = mergeCheckResults(preferred, local, remote, resolution.outcomes);
+      await replaceCheckQueue(tx, local, remote, resolved, pending);
+      return;
+    }
+    if (typeof resolution !== 'string') throw new Error('Конфликт проверки изменился.');
     if (resolution === 'server') {
       if (!server)
         throw new Error(
@@ -208,7 +283,7 @@ export async function resolveSyncConflict(
       return;
     }
 
-    const current = entity === 'note' ? await tx.getNote(entityId) : await tx.getType(entityId);
+    const current = entity === 'note' ? local : await tx.getType(entityId);
     const priorChain = await tx.getMeta(`chain:${entityKey}`);
     const chain = priorChain ? (JSON.parse(priorChain) as RevisionChain) : undefined;
     const revisionId = server?.revisionId ?? null;
@@ -249,7 +324,9 @@ function equivalentSeed(op: ChangeOperation, change: ServerChange) {
   ];
   const addedType =
     op.entity === 'noteType' &&
-    ['type-person', 'type-tag', 'type-contact', 'type-firm', 'type-page'].includes(op.entityId);
+    ['type-person', 'type-tag', 'type-contact', 'type-firm', 'type-page', TYPE_CHECK].includes(
+      op.entityId,
+    );
   const originalSeed = op.sequence === ids.indexOf(op.entityId) + 1;
   if ((!addedType && !originalSeed) || op.baseRevisionId !== null) return false;
   const content = (record: Note | NoteType) => {
@@ -279,9 +356,19 @@ export class SyncClient {
     try {
       await this.pull();
       // Bound this run to the queue visible now; edits during sending wait for the next run.
-      const queue = await this.store.transaction((tx) => tx.listOperations());
-      for (const queued of queue.sort((a, b) => a.sequence - b.sequence)) {
+      const queue = (await this.store.transaction((tx) => tx.listOperations())).sort(
+        (a, b) => a.sequence - b.sequence,
+      );
+      const retriedChecks = new Set<string>();
+      for (let index = 0; index < queue.length; index++) {
+        const queued = queue[index];
         const operation = await this.store.transaction(async (tx) => {
+          if (
+            queued.entity === 'note' &&
+            isCheckedNote(queued.record as Note) &&
+            !(await tx.listOperations()).some((op) => op.operationId === queued.operationId)
+          )
+            return;
           const saved = await tx.getMeta(`sending:${queued.operationId}`);
           if (saved) return JSON.parse(saved) as ChangeOperation;
           const chain = await tx.getMeta(`chain:${key(queued.entity, queued.entityId)}`);
@@ -308,8 +395,51 @@ export class SyncClient {
           await tx.putMeta(`sending:${queued.operationId}`, JSON.stringify(sending));
           return sending;
         });
+        if (!operation) continue;
         const result = await this.transport.push(operation);
         if (result.status !== 'accepted') {
+          if (
+            result.status === 'conflict' &&
+            queued.entity === 'note' &&
+            isCheckedNote(queued.record as Note) &&
+            !retriedChecks.has(queued.entityId)
+          ) {
+            const merged = await this.store.transaction(async (tx) => {
+              const local = await tx.getNote(queued.entityId);
+              const problem = await tx.getMeta(`problem:${key('note', queued.entityId)}`);
+              const observed = problem ? (JSON.parse(problem) as SyncIssue['result']) : undefined;
+              const server = (
+                observed?.status === 'conflict' ? observed.current : result.current
+              ) as Note | null;
+              if (
+                !isCheckedNote(local) ||
+                local.deletedAt ||
+                !isCheckedNote(server) ||
+                server.deletedAt
+              )
+                return;
+              const differences = checkDifferences(local, server);
+              if (differences.settings || differences.results.length) return;
+              const pending = (await tx.listOperations())
+                .filter((op) => sameEntity(op, 'note', queued.entityId))
+                .sort((a, b) => a.sequence - b.sequence);
+              if (!pending.some((op) => op.operationId === queued.operationId)) return;
+              return {
+                retry: await replaceCheckQueue(
+                  tx,
+                  local,
+                  server,
+                  mergeCheckResults(server, local, server, {}),
+                  pending,
+                ),
+              };
+            });
+            if (merged) {
+              retriedChecks.add(queued.entityId);
+              if (merged.retry) queue.splice(index + 1, 0, merged.retry);
+              continue;
+            }
+          }
           await this.store.transaction(async (tx) => {
             const observedKey = `observed:${operation.operationId}`;
             const staged = await readIssues(tx, observedKey);
@@ -566,6 +696,7 @@ export function isRecord(
       !!r.fieldValues &&
       typeof r.fieldValues === 'object' &&
       !Array.isArray(r.fieldValues) &&
+      validCheck(r as unknown as Note) &&
       (r.title === undefined || typeof r.title === 'string') &&
       (r.parentId === undefined || r.parentId === null || typeof r.parentId === 'string')
     );

@@ -1,5 +1,5 @@
-import type { Note, NoteType } from '@my-notes/shared/notes';
-import { TYPE_TECHNICAL } from '@my-notes/shared/local-notes';
+import type { CheckOutcome, Note, NoteType } from '@my-notes/shared/notes';
+import { TYPE_CHECK, TYPE_TECHNICAL } from '@my-notes/shared/local-notes';
 
 export function shiftDay(day: string, amount: number): Date {
   const date = new Date(`${day}T12:00:00`);
@@ -25,11 +25,24 @@ export function calendarEntries(notes: Note[], types: NoteType[], day: string) {
       (note) =>
         !note.deletedAt &&
         note.typeId !== TYPE_TECHNICAL &&
-        types.some((type) => type.id === note.typeId && !type.deletedAt && !type.referenceable),
+        types.some(
+          (type) =>
+            type.id === note.typeId &&
+            !type.deletedAt &&
+            (!type.referenceable || type.id === TYPE_CHECK),
+        ),
     )
-    .flatMap((note) => {
-      const start = Date.parse(note.startedAt ?? note.timestamp);
-      const end = Date.parse(note.timestamp);
+    .flatMap((note) => [
+      { note, timestamp: note.timestamp, outcome: undefined as CheckOutcome | undefined },
+      ...(note.check?.results ?? []).map((result) => ({
+        note,
+        timestamp: result.scheduledAt,
+        outcome: result.outcome,
+      })),
+    ])
+    .flatMap(({ note, timestamp, outcome }) => {
+      const start = Date.parse(note.startedAt ?? timestamp);
+      const end = Date.parse(timestamp);
       if (
         !Number.isFinite(start) ||
         !Number.isFinite(end) ||
@@ -44,6 +57,8 @@ export function calendarEntries(notes: Note[], types: NoteType[], day: string) {
       return [
         {
           note,
+          timestamp,
+          outcome,
           top,
           bottom,
           displayBottom: Math.min(1440, Math.max(bottom, top + 16)),
@@ -52,7 +67,13 @@ export function calendarEntries(notes: Note[], types: NoteType[], day: string) {
         },
       ];
     })
-    .sort((a, b) => a.top - b.top || b.bottom - a.bottom || a.note.id.localeCompare(b.note.id));
+    .sort(
+      (a, b) =>
+        a.top - b.top ||
+        b.bottom - a.bottom ||
+        a.note.id.localeCompare(b.note.id) ||
+        a.timestamp.localeCompare(b.timestamp),
+    );
   // Allocate lanes to every connected group of overlapping visible blocks.
   let group: typeof entries = [];
   let groupEnd = -1;

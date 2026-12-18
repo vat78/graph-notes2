@@ -1301,3 +1301,35 @@ fieldset:disabled .reference-editor-input {
     font-size: 0.7rem;
   }
 }
+.check-actions {
+  padding: 0.5rem 1rem;
+}
+
+.check-actions p {
+  margin: 0 0 0.5rem;
+}
+
+.check-actions > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.check-results ul {
+  margin: 0;
+  padding-inline-start: 1.25rem;
+}
+
+.check-results [data-outcome='failure'] {
+  color: #9e352b;
+}
+
+.calendar-note[data-check] {
+  background: #dff4ed;
+  border-color: #1c6f59;
+}
+
+.calendar-note[data-outcome='failure'] {
+  background: #f9e8e4;
+  border-color: #9e352b;
+}

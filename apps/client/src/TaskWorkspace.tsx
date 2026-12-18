@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { TYPE_TASK, type LocalNotes } from '@my-notes/shared/local-notes';
+import { TYPE_CHECK, TYPE_TASK, type LocalNotes } from '@my-notes/shared/local-notes';
 import type { Note, NoteReference, NoteType } from '@my-notes/shared/notes';
 import { TaskList } from './TaskList';
 import { RecordDetail } from './RecordDetail';
@@ -70,7 +70,10 @@ export function TaskWorkspace({
   const sendingTasks = useRef(new Set<string>());
   const sidebar = useRef<HTMLDivElement>(null);
   const task = notes.find(
-    (note) => note.id === selectedId && note.typeId === TYPE_TASK && !note.deletedAt,
+    (note) =>
+      note.id === selectedId &&
+      (note.typeId === TYPE_TASK || (!tree && note.typeId === TYPE_CHECK)) &&
+      !note.deletedAt,
   );
   // A card shown on a wide screen stays open if the window narrows during this visit.
   if (!narrowTree && task && detailVisit !== projectVisit) setDetailVisit(projectVisit);
@@ -189,7 +192,9 @@ export function TaskWorkspace({
             onChange={onChange}
             onRecordSaved={revealInTree}
             onBack={closeDetail}
-            onCreateSubtask={() => setCreating({ parent: detail })}
+            onCreateSubtask={
+              detail.typeId === TYPE_TASK ? () => setCreating({ parent: detail }) : undefined
+            }
             period={composer.period}
             onPeriodChange={(period) => dispatch({ type: 'period', taskId: detail.id, period })}
             text={composer.text}
@@ -199,7 +204,7 @@ export function TaskWorkspace({
             onTextChange={(text) => dispatch({ type: 'edit', taskId: detail.id, text })}
             onSend={(period) => send(detail.id, composer.text, period)}
             onOpenReference={(note) => {
-              if (note.typeId === TYPE_TASK) {
+              if (note.typeId === TYPE_TASK || (!tree && note.typeId === TYPE_CHECK)) {
                 if (narrowTree) revealInTree(note);
                 selectTask(note.id);
               } else onShowRecord(note);

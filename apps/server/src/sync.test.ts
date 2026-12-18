@@ -9,6 +9,7 @@ const apiToken = 'test-access-key-'.repeat(3);
 const authorization = `Bearer ${apiToken}`;
 import type { ChangeOperation, Note, NoteType } from '@my-notes/shared/notes';
 import type { PushResult } from '@my-notes/shared/sync';
+import { TYPE_CHECK } from '@my-notes/shared/local-notes';
 import { SyncStore } from './sync-store.js';
 
 const stamp = {
@@ -56,6 +57,70 @@ function operation(
     record,
   };
 }
+
+test('check revisions carry the complete journal and reject lost or duplicate dates', () => {
+  const store = new SyncStore(':memory:');
+  try {
+    for (const type of [
+      userType,
+      { ...userType, id: TYPE_CHECK, name: 'check', searchSymbol: '%' },
+    ]) {
+      assert.equal(store.push(operation(type, 'noteType')).status, 'accepted');
+    }
+    assert.equal(store.push(operation(user)).status, 'accepted');
+    const scheduledAt = '2026-12-06T10:00:00.000Z';
+    const input: Note = {
+      ...user,
+      id: 'check-backup',
+      typeId: TYPE_CHECK,
+      title: 'Backup',
+      timestamp: '2026-12-07T10:00:00.000Z',
+      check: {
+        recurrence: 'daily',
+        anchorAt: scheduledAt,
+        timeZone: 'UTC',
+        results: [{ scheduledAt, markedAt: scheduledAt, outcome: 'success' }],
+      },
+    };
+    const accepted = store.push(operation(input));
+    assert.equal(accepted.status, 'accepted');
+    if (accepted.status !== 'accepted') throw new Error('Expected acceptance');
+    const record = accepted.change.record as Note;
+    assert.deepEqual(record.check, input.check);
+    assert.equal(
+      store.push(
+        operation({
+          ...record,
+          check: { ...record.check!, results: [] },
+        }),
+      ).status,
+      'rejected',
+    );
+    assert.equal(
+      store.push(
+        operation({
+          ...record,
+          check: {
+            ...record.check!,
+            results: [...record.check!.results, ...record.check!.results],
+          },
+        }),
+      ).status,
+      'rejected',
+    );
+    const edit = store.push(operation({ ...record, title: 'Backup check' }));
+    assert.equal(edit.status, 'accepted');
+    assert.equal(
+      store.push(operation({ ...record, title: 'Stale backup edit' })).status,
+      'conflict',
+    );
+    const latest = store.pull('0').changes.at(-1);
+    assert.ok(latest);
+    assert.deepEqual((latest.record as Note).check, input.check);
+  } finally {
+    store.close();
+  }
+});
 
 test('user merge can redirect authorship before deletion; invalid authors and early deletion are rejected', () => {
   const store = new SyncStore(':memory:');

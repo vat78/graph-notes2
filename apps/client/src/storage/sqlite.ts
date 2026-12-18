@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS operations (operationId TEXT PRIMARY KEY, sequence IN
 CREATE TABLE IF NOT EXISTS meta (id TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS noteReferences (sourceId TEXT NOT NULL, targetId TEXT NOT NULL, PRIMARY KEY(sourceId, targetId));
 CREATE INDEX IF NOT EXISTS references_target ON noteReferences(targetId);
-PRAGMA user_version = 3;`;
+PRAGMA user_version = 4;`;
 
 async function replaceReferences(driver: SqlDriver, note: Note) {
   await driver.run('DELETE FROM noteReferences WHERE sourceId = ?', [note.id]);
@@ -59,6 +59,7 @@ const noteColumns = [
   'title',
   'parentId',
   'fieldValues',
+  'check',
 ];
 const typeColumns = [
   ...versionColumns,
@@ -76,6 +77,8 @@ function decodeNote(row: Record<string, unknown>): Note {
     fieldValues: JSON.parse(row.fieldValues as string),
   };
   if (result.startedAt === null) delete result.startedAt;
+  if (typeof row.check === 'string') result.check = JSON.parse(row.check);
+  else delete result.check;
   if (result.title === null) delete result.title;
   // parentId is only present for hierarchical types; query joins their flag.
   if (!result.hierarchical) delete result.parentId;
@@ -98,7 +101,7 @@ export class SqliteStore implements LocalStore {
   static async open(driver: SqlDriver) {
     try {
       const [version] = await driver.query('PRAGMA user_version');
-      if (Number(version?.user_version ?? 0) > 3)
+      if (Number(version?.user_version ?? 0) > 4)
         throw new Error('Версия SQLite-хранилища новее приложения.');
       await driver.begin();
       try {
@@ -106,6 +109,8 @@ export class SqliteStore implements LocalStore {
         const columns = await driver.query('PRAGMA table_info(notes)');
         if (!columns.some((column) => column.name === 'startedAt'))
           await driver.execute('ALTER TABLE notes ADD COLUMN startedAt TEXT');
+        if (!columns.some((column) => column.name === 'check'))
+          await driver.execute('ALTER TABLE notes ADD COLUMN "check" TEXT');
         if (Number(version?.user_version ?? 0) < 2) {
           const rows = await driver.query('SELECT * FROM notes');
           for (const row of rows) await replaceReferences(driver, decodeNote(row));
@@ -136,16 +141,18 @@ export class SqliteStore implements LocalStore {
           const data = row as Record<string, unknown>;
           const values = columns.map((key) => {
             const value = data[key];
-            return key === 'fields' || key === 'fieldValues'
-              ? JSON.stringify(value)
+            return key === 'fields' || key === 'fieldValues' || key === 'check'
+              ? value === undefined
+                ? null
+                : JSON.stringify(value)
               : typeof value === 'boolean'
                 ? Number(value)
                 : ((value as string | null) ?? null);
           });
           await this.driver.run(
-            `INSERT INTO ${table} (${columns.join(',')}) VALUES (${columns.map(() => '?').join(',')}) ON CONFLICT(id) DO UPDATE SET ${columns
+            `INSERT INTO ${table} (${columns.map((c) => `"${c}"`).join(',')}) VALUES (${columns.map(() => '?').join(',')}) ON CONFLICT(id) DO UPDATE SET ${columns
               .filter((c) => c !== 'id')
-              .map((c) => `${c}=excluded.${c}`)
+              .map((c) => `"${c}"=excluded."${c}"`)
               .join(',')}`,
             values,
           );

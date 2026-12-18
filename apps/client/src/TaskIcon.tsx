@@ -5,6 +5,7 @@ export function TaskIcon({
     | 'calendar'
     | 'author'
     | 'done'
+    | 'check'
     | 'task'
     | 'down'
     | 'back'
@@ -39,6 +40,7 @@ export function TaskIcon({
     calendar: 'M8 2v4m8-4v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14H3V6a2 2 0 0 1 2-2Zm3 10h2m4 0h2m-8 4h2',
     author: 'M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2a8 8 0 0 1 16 0v2',
     done: 'm7 12 3 3 7-7M21 12a9 9 0 1 1-5-8',
+    check: 'M5 5h14v14H5V5Zm3 7 3 3 5-6',
     task: 'M9 6h11M9 12h11M9 18h7M4 6h.01M4 12h.01M4 18h.01',
     down: 'm8 10 4 4 4-4',
     back: 'm14 6-6 6 6 6M8 12h13',

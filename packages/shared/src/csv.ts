@@ -54,8 +54,10 @@ export function notesToCsv(notes: Note[], types: NoteType[]): string {
     }
   }
   const fieldIds = [...extraFieldNames.keys()];
+  const includeCheck = notes.some((note) => note.check);
   const headers = [
     ...BASE_COLUMNS,
+    ...(includeCheck ? ['check'] : []),
     ...fieldIds.map((id) => `${extraFieldNames.get(id)!.join(' / ')} [${id}]`),
   ];
   const typeNames = new Map(types.map((type) => [type.id, type.name]));
@@ -82,6 +84,7 @@ export function notesToCsv(notes: Note[], types: NoteType[]): string {
         note.deviceId,
         note.revisionId ?? '',
         note.deletedAt ?? '',
+        ...(includeCheck ? [note.check ? JSON.stringify(note.check) : ''] : []),
         ...fieldIds.map((id) => formatFieldValue(note.fieldValues[id])),
       ]
         .map(escapeCell)
@@ -164,7 +167,7 @@ function parseCsvRows(input: string): CsvRow[] {
 }
 
 function extraFieldId(header: string): string | undefined {
-  if ((BASE_COLUMNS as readonly string[]).includes(header)) return undefined;
+  if (header === 'check' || (BASE_COLUMNS as readonly string[]).includes(header)) return undefined;
   const match = /^(.*)\[([^\]]+)\]$/.exec(header);
   if (!match) throw new Error(`Неизвестная колонка CSV: «${header}».`);
   return match[2];
@@ -228,6 +231,15 @@ export function csvToNotes(csv: string, types: NoteType[]): Note[] {
     const startedAt = cellAt(cells, 'startedAt').trim();
     const parentId = cellAt(cells, 'parentId').trim();
     const createdAt = cellAt(cells, 'createdAt').trim();
+    const rawCheck = cellAt(cells, 'check');
+    let check: Note['check'];
+    if (rawCheck) {
+      try {
+        check = JSON.parse(rawCheck) as Note['check'];
+      } catch {
+        throw new Error(`Строка ${line} (${id}): неверный журнал проверки.`);
+      }
+    }
     const fieldValues: Record<string, FieldValue> = {};
     for (const { index, fieldId } of extraColumns) {
       const raw = cells[index] ?? '';
@@ -250,6 +262,7 @@ export function csvToNotes(csv: string, types: NoteType[]): Note[] {
       ...(title ? { title } : {}),
       ...(parentId ? { parentId } : type.hierarchical ? { parentId: null } : {}),
       fieldValues,
+      ...(rawCheck ? { check } : {}),
       createdAt,
       updatedAt: cellAt(cells, 'updatedAt').trim() || createdAt,
       updatedById: cellAt(cells, 'updatedById').trim(),

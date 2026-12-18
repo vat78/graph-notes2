@@ -1,5 +1,7 @@
 import type {
   ChangeOperation,
+  CheckOutcome,
+  CheckSchedule,
   FieldDefinition,
   FieldValue,
   LocalStore,
@@ -11,6 +13,17 @@ import type {
 import { readSyncIssues } from './sync.js';
 import { parseReferences } from './references.js';
 import { csvToNotes } from './csv.js';
+import {
+  TYPE_CHECK,
+  checkDifferences,
+  isCheckOutcome,
+  isCheckedNote,
+  mergeCheckResults,
+  nextCheckAt,
+  validCheck,
+} from './checks.js';
+
+export { TYPE_CHECK, checkDifferences, isCheckedNote, validCheck } from './checks.js';
 
 export const TYPE_NOTE = 'type-note';
 export const TYPE_USER = 'type-user';
@@ -19,7 +32,9 @@ export const TYPE_PAGE = 'type-page';
 export const TYPE_TECHNICAL = 'type-technical';
 export const DEMO_USER = 'user-demo';
 export type NoteInput = Pick<Note, 'typeId' | 'text' | 'textFormat'> &
-  Partial<Pick<Note, 'title' | 'timestamp' | 'startedAt' | 'parentId' | 'fieldValues'>>;
+  Partial<Pick<Note, 'title' | 'timestamp' | 'startedAt' | 'parentId' | 'fieldValues'>> & {
+    checkSchedule?: Pick<CheckSchedule, 'recurrence' | 'timeZone'>;
+  };
 export type TypeInput = Pick<
   NoteType,
   'name' | 'color' | 'icon' | 'referenceable' | 'hierarchical' | 'searchSymbol' | 'fields'
@@ -86,6 +101,17 @@ const additionalTypes: (TypeInput & { id: string; sinceVersion: number })[] = [
     searchSymbol: '~',
     fields: [],
   },
+  {
+    sinceVersion: 5,
+    id: TYPE_CHECK,
+    name: 'check',
+    color: '#dff4ed',
+    icon: '✓',
+    referenceable: true,
+    hierarchical: false,
+    searchSymbol: '%',
+    fields: [],
+  },
 ];
 
 const fail = (message: string): never => {
@@ -117,6 +143,7 @@ function sameNoteContent(a: Note, b: Note): boolean {
         startedAt: note.startedAt ?? null,
         authorId: note.authorId,
         parentId: note.parentId ?? null,
+        check: note.check ?? null,
         fieldValues: Object.entries(note.fieldValues).sort(byKey),
       }).sort(byKey),
     );
@@ -369,7 +396,7 @@ export class LocalNotes {
 
   private async upgradeDefaultTypes(tx: LocalTransaction) {
     const version = Number((await tx.getMeta('defaultTypesVersion')) ?? '1');
-    if (version >= 4) return;
+    if (version >= 5) return;
     const types = await tx.listTypes();
     for (const { sinceVersion, ...definition } of additionalTypes) {
       if (sinceVersion <= version) continue;
@@ -386,7 +413,7 @@ export class LocalNotes {
       await tx.putType(updated);
       await this.queue(tx, 'noteType', updated);
     }
-    await tx.putMeta('defaultTypesVersion', '4');
+    await tx.putMeta('defaultTypesVersion', '5');
   }
 
   snapshot() {
@@ -459,7 +486,7 @@ export class LocalNotes {
         if (structuralChange && (await tx.listNotes()).some((n) => n.typeId === id))
           fail('Изменение структуры используемого типа пока не поддерживается.');
         if (
-          [TYPE_NOTE, TYPE_USER, TYPE_TECHNICAL, TYPE_PAGE].includes(previous.id) &&
+          [TYPE_NOTE, TYPE_USER, TYPE_TECHNICAL, TYPE_PAGE, TYPE_CHECK].includes(previous.id) &&
           (structuralChange || previous.name !== input.name.trim())
         )
           fail('Структура и название встроенного типа фиксированы.');
@@ -537,8 +564,25 @@ export class LocalNotes {
           fail('Заголовок уже занят.');
       }
       const stamp = await this.stamp(tx, previous);
-      const timestamp = input.timestamp ?? previous?.timestamp ?? stamp.createdAt;
+      let timestamp = input.timestamp ?? previous?.timestamp ?? stamp.createdAt;
       if (!validTime(timestamp)) fail('Неверное время записи.');
+      let check = previous?.check;
+      if (type.id === TYPE_CHECK) {
+        timestamp = new Date(timestamp).toISOString();
+        const schedule = input.checkSchedule ?? check ?? fail('Задайте периодичность проверки.');
+        check = {
+          recurrence: schedule.recurrence,
+          timeZone: schedule.timeZone,
+          anchorAt:
+            check &&
+            timestamp === previous?.timestamp &&
+            schedule.timeZone === check.timeZone &&
+            schedule.recurrence === check.recurrence
+              ? check.anchorAt
+              : timestamp,
+          results: check?.results ?? [],
+        };
+      }
       const startedAt =
         input.startedAt ??
         previous?.startedAt ??
@@ -560,9 +604,11 @@ export class LocalNotes {
         text: input.text,
         textFormat: input.textFormat,
         fieldValues,
+        ...(check ? { check } : {}),
         ...(type.referenceable ? { title: title! } : {}),
         ...(type.hierarchical ? { parentId: input.parentId ?? null } : {}),
       };
+      if (!validCheck(note)) fail('Проверьте расписание и выберите срок без отметки.');
       await tx.putNote(note);
       await this.queue(tx, 'note', note);
       // Minimal history for the prototype, in the same transaction as the edit.
@@ -594,6 +640,32 @@ export class LocalNotes {
           await this.technical(tx, stamp, `У [[${newParent}]] добавлена подзадача [[${note.id}]].`);
       }
       return note;
+    });
+  }
+
+  async markCheck(id: string, scheduledAt: string, outcome: CheckOutcome): Promise<Note> {
+    return this.store.transaction(async (tx) => {
+      const note = await tx.getNote(id);
+      if (!isCheckedNote(note) || note.deletedAt || !isCheckOutcome(outcome))
+        throw new Error('Проверка недоступна.');
+      if (note.timestamp !== scheduledAt)
+        fail('Срок проверки изменился. Откройте актуальную карточку.');
+      const stamp = await this.stamp(tx, note);
+      const results = [
+        ...note.check.results,
+        { scheduledAt, markedAt: stamp.updatedAt, outcome },
+      ].sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt));
+      let timestamp = nextCheckAt(
+        note.check,
+        Math.max(Date.parse(scheduledAt), Date.parse(stamp.updatedAt)),
+      );
+      const marked = new Set(results.map((result) => result.scheduledAt));
+      while (marked.has(timestamp)) timestamp = nextCheckAt(note.check, Date.parse(timestamp));
+      const updated: Note = { ...note, ...stamp, timestamp, check: { ...note.check, results } };
+      if (!validCheck(updated)) fail('Следующий срок выходит за допустимый диапазон дат.');
+      await tx.putNote(updated);
+      await this.queue(tx, 'note', updated);
+      return updated;
     });
   }
 
@@ -664,6 +736,7 @@ export class LocalNotes {
         if (seenIds.has(note.id)) fail(`Повторяющийся ID записи в CSV: ${note.id}.`);
         seenIds.add(note.id);
         const previous = previousById.get(note.id);
+        if (!validCheck(note)) fail(`Неверное расписание или журнал проверки ${note.id}.`);
         if (previous?.deletedAt)
           fail(
             `Запись ${note.id} удалена локально; восстановление через импорт не поддерживается.`,
@@ -728,13 +801,19 @@ export class LocalNotes {
       const result: CsvImportResult = { added: 0, updated: 0, unchanged: 0 };
       for (const candidate of orderForImport(imported, previousById)) {
         const previous = previousById.get(candidate.id);
-        if (previous && sameNoteContent(previous, candidate)) {
+        let importedNote = candidate;
+        if (isCheckedNote(candidate) && isCheckedNote(previous)) {
+          if (checkDifferences(candidate, previous).results.length)
+            fail(`В CSV и на устройстве разные результаты проверки ${candidate.id} за один срок.`);
+          importedNote = mergeCheckResults(candidate, candidate, previous, {});
+        }
+        if (previous && sameNoteContent(previous, importedNote)) {
           result.unchanged++;
           continue;
         }
         const note: Note = previous
           ? {
-              ...candidate,
+              ...importedNote,
               createdAt: previous.createdAt,
               updatedAt: now,
               updatedById: DEMO_USER,
@@ -743,7 +822,7 @@ export class LocalNotes {
               deletedAt: null,
             }
           : {
-              ...candidate,
+              ...importedNote,
               updatedById: candidate.updatedById || DEMO_USER,
               deviceId: candidate.deviceId || deviceId,
               revisionId: null,
@@ -798,7 +877,7 @@ export class LocalNotes {
       )
         fail('Запись изменилась. Выберите записи для объединения заново.');
       const type = await tx.getType(source.typeId);
-      if (!type || type.deletedAt || [TYPE_NOTE, TYPE_TECHNICAL].includes(type.id))
+      if (!type || type.deletedAt || [TYPE_NOTE, TYPE_TECHNICAL, TYPE_CHECK].includes(type.id))
         fail('Этот тип недоступен для объединения.');
       if (source.typeId !== target.typeId) fail('Записи должны иметь одинаковый тип.');
       const notes = (await tx.listNotes()).filter((note) => !note.deletedAt);

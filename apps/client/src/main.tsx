@@ -10,6 +10,7 @@ import { readServerToken, saveServerToken, serverRequest } from './server-connec
 
 const views = [
   'tasks',
+  'checks',
   'calendar',
   'projects',
   'people',
@@ -20,6 +21,7 @@ const views = [
 ] as const;
 const viewLabels: Record<AppView, string> = {
   tasks: 'Список задач',
+  checks: directories.checks.label,
   calendar: 'Календарь',
   projects: 'Проекты',
   people: directories.people.label,
@@ -32,6 +34,7 @@ const viewLabels: Record<AppView, string> = {
 
 const viewIcons = {
   tasks: 'task',
+  checks: 'check',
   calendar: 'calendar',
   projects: 'projects',
   people: 'author',

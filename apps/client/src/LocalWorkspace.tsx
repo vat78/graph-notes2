@@ -2,19 +2,26 @@ import { useCurrentTime } from './use-current-time';
 import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from 'react';
 import {
   TYPE_NOTE,
+  TYPE_CHECK,
   TYPE_PAGE,
   TYPE_TASK,
   TYPE_TECHNICAL,
   DEMO_USER,
   LocalNotes,
   defaultNoteStart,
+  isCheckedNote,
   type CsvImportResult,
   type NoteInput,
   type TypeInput,
 } from '@my-notes/shared/local-notes';
 import type { FieldValue, Note } from '@my-notes/shared/notes';
 import { notesToCsv } from '@my-notes/shared/csv';
-import { resolveSyncConflict, SyncClient, type ConflictResolution } from '@my-notes/shared/sync';
+import {
+  resolveSyncConflict,
+  SyncClient,
+  type CheckResolution,
+  type ConflictResolution,
+} from '@my-notes/shared/sync';
 import { Capacitor } from '@capacitor/core';
 import { httpTransport } from './sync-transport';
 import { downloadNotesCsv } from './export-notes';
@@ -29,13 +36,16 @@ import { noteTimeLabel } from './note-time';
 import { TaskWorkspace } from './TaskWorkspace';
 import { DirectoryWorkspace } from './DirectoryWorkspace';
 import { ParentSelect } from './ParentSelect';
-import { directories, type AppView } from './directories';
+import { directories, isDirectoryView, type AppView } from './directories';
 import { MergeRecordDialog } from './MergeRecordDialog';
 import { TaskIcon } from './TaskIcon';
 import { SearchWorkspace } from './SearchWorkspace';
 import { RecordLinks } from './RecordLinks';
 import { recordFeed } from './record-feed';
 import { recordRelations } from './record-relations';
+import { CheckFields, checkDraft } from './CheckFields';
+import { CheckActions, CheckResults } from './CheckResults';
+import { CheckConflictForm } from './CheckConflictForm';
 
 let opening: Promise<LocalNotes> | undefined;
 type Snapshot = Awaited<ReturnType<LocalNotes['snapshot']>>;
@@ -91,7 +101,7 @@ export function LocalWorkspace({
   const [typeEditing, setTypeEditing] = useState<string>();
   const [typeDraft, setTypeDraft] = useState<TypeInput>(newType);
   const [recordTarget, setRecordTarget] = useState<string>();
-  const [showPagesFor, setShowPagesFor] = useState<string>();
+  const [relationsPanel, setRelationsPanel] = useState<{ id: string; typeId: string }>();
   useEffect(() => {
     if (!recordTarget) return;
     const frame = requestAnimationFrame(() => {
@@ -205,7 +215,7 @@ export function LocalWorkspace({
       setBusy(false);
     }
   }
-  async function resolveConflict(id: string, resolution: ConflictResolution) {
+  async function resolveConflict(id: string, resolution: ConflictResolution | CheckResolution) {
     if (!service || busy || syncing) return;
     if (
       resolution === 'server' &&
@@ -230,9 +240,11 @@ export function LocalWorkspace({
       await synchronize();
     } else {
       setStatus(
-        resolution === 'local'
-          ? 'Локальная копия будет отправлена на сервер при следующем обмене.'
-          : 'Локальная запись заменена серверной версией.',
+        typeof resolution !== 'string'
+          ? 'Объединённый журнал сохранён на устройстве.'
+          : resolution === 'local'
+            ? 'Локальная копия будет отправлена на сервер при следующем обмене.'
+            : 'Локальная запись заменена серверной версией.',
       );
     }
   }
@@ -253,6 +265,7 @@ export function LocalWorkspace({
       textFormat: note.textFormat,
       parentId: note.parentId,
       fieldValues: structuredClone(note.fieldValues),
+      ...(note.check ? checkDraft(note) : {}),
     });
     setStatus('');
   };
@@ -319,8 +332,9 @@ export function LocalWorkspace({
           types={data.types}
           service={service}
           onChange={async () => setData(await service.snapshot())}
+          onOpenCheck={showRecord}
         />
-      ) : view === 'people' || view === 'firms' || view === 'tags' || view === 'pages' ? (
+      ) : isDirectoryView(view) ? (
         <DirectoryWorkspace
           key={view}
           view={view}
@@ -444,10 +458,9 @@ export function LocalWorkspace({
           <details>
             <summary>Сбои и конфликты ({data.syncIssues.length})</summary>
             <p className="hint">
-              Варианты сохраняются на устройстве без автоматического слияния и очистки. Конфликт или
-              отказ останавливает отправку очереди. Для активного конфликта можно оставить локальную
-              копию (она будет отправлена поверх последней серверной ревизии) или заменить локальную
-              запись серверной версией.
+              Конфликт или отказ сохраняет оба варианта и останавливает отправку очереди. Для
+              проверок результаты за разные сроки объединяются. Если отметки расходятся, выберите
+              исход для каждого спорного срока.
             </p>
             {!data.syncIssues.length && <p>Сохранённых конфликтов и отказов нет.</p>}
             {data.syncIssues.map((issue) => {
@@ -461,11 +474,18 @@ export function LocalWorkspace({
                 issue.result.status === 'conflict' &&
                 activeConflicts.has(conflictKey) &&
                 !resolvable;
+              const remote = issue.result.status === 'conflict' ? issue.result.current : undefined;
+              const checkConflict =
+                issue.operation.entity === 'note' &&
+                isCheckedNote(issue.currentLocal as Note | undefined) &&
+                !issue.currentLocal?.deletedAt &&
+                isCheckedNote(remote as Note | undefined) &&
+                !remote?.deletedAt;
               return (
                 <article key={issue.id} className="sync-issue">
                   <h3>
                     {issue.operation.entity === 'note' ? 'Запись' : 'Тип'}:{' '}
-                    {issue.operation.entityId}
+                    {checkConflict ? (issue.currentLocal as Note).title : issue.operation.entityId}
                   </h3>
                   <p>
                     {issue.result.status === 'conflict'
@@ -474,6 +494,14 @@ export function LocalWorkspace({
                     {' · '}
                     {issue.pending ? 'Операция остаётся в очереди' : 'Сохранённый случай'}
                   </p>
+                  {resolvable && checkConflict && (
+                    <CheckConflictForm
+                      local={issue.currentLocal as Note}
+                      server={remote as Note}
+                      disabled={busy || syncing}
+                      onResolve={(resolution) => void resolveConflict(issue.id, resolution)}
+                    />
+                  )}
                   <h4>Сейчас на устройстве</h4>
                   <p>{issue.currentLocal?.deletedAt ? 'Удалено локально' : 'Локальный вариант'}</p>
                   <pre>{JSON.stringify(issue.currentLocal ?? null, null, 2)}</pre>
@@ -500,7 +528,7 @@ export function LocalWorkspace({
                       последней версии этой записи.
                     </p>
                   )}
-                  {resolvable && issue.result.status === 'conflict' && (
+                  {resolvable && issue.result.status === 'conflict' && !checkConflict && (
                     <div className="sync-issue-actions">
                       <button
                         type="button"
@@ -566,6 +594,7 @@ export function LocalWorkspace({
                       textFormat: next.id === TYPE_PAGE ? 'plain' : draft.textFormat,
                       ...(next.referenceable ? { title: '' } : {}),
                       ...(next.hierarchical ? { parentId: null } : {}),
+                      ...(next.id === TYPE_CHECK ? checkDraft() : {}),
                     });
                   }}
                 >
@@ -639,7 +668,16 @@ export function LocalWorkspace({
                   onChange={(period) => setDraft({ ...draft, ...period })}
                 />
               )}
-              {editing && draft.typeId !== TYPE_NOTE && draft.typeId !== TYPE_PAGE && (
+              {draft.typeId === TYPE_CHECK && (
+                <CheckFields
+                  value={{
+                    timestamp: draft.timestamp ?? '',
+                    checkSchedule: draft.checkSchedule ?? checkDraft().checkSchedule,
+                  }}
+                  onChange={(value) => setDraft({ ...draft, ...value })}
+                />
+              )}
+              {editing && ![TYPE_NOTE, TYPE_PAGE, TYPE_CHECK].includes(draft.typeId) && (
                 <label>
                   Время записи (ISO 8601)
                   <input
@@ -716,15 +754,15 @@ export function LocalWorkspace({
           <ul className="notes">
             {[...data.notes].sort(compareNotesNewestFirst).map((note) => {
               const noteType = data.types.find((t) => t.id === note.typeId);
-              const pageLinks =
-                showPagesFor === note.id
+              const related =
+                relationsPanel?.id === note.id
                   ? recordRelations(
                       note,
                       recordFeed(note.id, data.notes, data.types, data.references),
                       data.notes,
                       data.types,
                       data.references,
-                    ).types.find(({ type }) => type.id === TYPE_PAGE)
+                    ).types.find(({ type }) => type.id === relationsPanel.typeId)
                   : undefined;
               return (
                 <li
@@ -753,30 +791,62 @@ export function LocalWorkspace({
                       onNavigate={showRecord}
                     />
                   </p>
-                  {noteType?.referenceable &&
-                    data.types.some((type) => type.id === TYPE_PAGE && !type.deletedAt) && (
-                      <button
-                        type="button"
-                        className="task-icon-button"
-                        aria-label="Связанные страницы"
-                        title="Связанные страницы"
-                        aria-expanded={showPagesFor === note.id}
-                        onClick={() =>
-                          setShowPagesFor(showPagesFor === note.id ? undefined : note.id)
-                        }
-                      >
-                        <TaskIcon kind="page" />
-                      </button>
-                    )}
-                  {pageLinks && (
-                    <RecordLinks
-                      items={[...pageLinks.direct, ...pageLinks.incoming, ...pageLinks.indirect]}
-                      label="Связанные страницы"
-                      empty="Связанных страниц пока нет"
-                      types={data.types}
-                      onOpen={showRecord}
-                    />
+                  {note.typeId === TYPE_CHECK && (
+                    <>
+                      <CheckActions
+                        record={note}
+                        service={service}
+                        onChange={async () => setData(await service.snapshot())}
+                        disabled={busy || editing === note.id}
+                      />
+                      <details>
+                        <summary>Результаты проверки</summary>
+                        <CheckResults checks={[note]} />
+                      </details>
+                    </>
                   )}
+                  {[TYPE_PAGE, TYPE_CHECK]
+                    .filter(
+                      (typeId) =>
+                        (typeId === TYPE_CHECK || noteType?.referenceable) &&
+                        data.types.some((type) => type.id === typeId && !type.deletedAt),
+                    )
+                    .map((typeId) => {
+                      const checks = typeId === TYPE_CHECK;
+                      const label = checks ? 'Связанные проверки' : 'Связанные страницы';
+                      const expanded =
+                        relationsPanel?.id === note.id && relationsPanel.typeId === typeId;
+                      return (
+                        <button
+                          key={typeId}
+                          type="button"
+                          className="task-icon-button"
+                          aria-label={label}
+                          title={label}
+                          aria-expanded={expanded}
+                          onClick={() =>
+                            setRelationsPanel(expanded ? undefined : { id: note.id, typeId })
+                          }
+                        >
+                          <TaskIcon kind={checks ? 'check' : 'page'} />
+                        </button>
+                      );
+                    })}
+                  {related &&
+                    (related.type.id === TYPE_CHECK ? (
+                      <CheckResults
+                        checks={[...related.direct, ...related.incoming, ...related.indirect]}
+                        onOpen={showRecord}
+                      />
+                    ) : (
+                      <RecordLinks
+                        items={[...related.direct, ...related.incoming, ...related.indirect]}
+                        label="Связанные страницы"
+                        empty="Связанных страниц пока нет"
+                        types={data.types}
+                        onOpen={showRecord}
+                      />
+                    ))}
                   <details>
                     <summary>Данные записи</summary>
                     <pre>{JSON.stringify(note, null, 2)}</pre>
@@ -798,7 +868,7 @@ export function LocalWorkspace({
                       Удалить{note.title ? `: ${note.title}` : ''}
                     </button>
                   )}
-                  {![TYPE_NOTE, TYPE_TECHNICAL].includes(note.typeId) && (
+                  {![TYPE_NOTE, TYPE_TECHNICAL, TYPE_CHECK].includes(note.typeId) && (
                     <button
                       type="button"
                       className="secondary"

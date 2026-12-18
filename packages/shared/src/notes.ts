@@ -24,6 +24,21 @@ export interface NoteType extends Versioned {
   searchSymbol: string;
   fields: FieldDefinition[];
 }
+export type CheckRecurrence = 'daily' | 'weekly' | 'monthly' | 'yearly';
+export type CheckOutcome = 'success' | 'failure';
+export interface CheckResult {
+  scheduledAt: string;
+  markedAt: string;
+  outcome: CheckOutcome;
+}
+export interface CheckSchedule {
+  recurrence: CheckRecurrence;
+  timeZone: string;
+  anchorAt: string;
+}
+export interface Check extends CheckSchedule {
+  results: CheckResult[];
+}
 export interface Note extends Versioned {
   typeId: string;
   timestamp: string;
@@ -35,6 +50,7 @@ export interface Note extends Versioned {
   title?: string;
   parentId?: string | null;
   fieldValues: Record<string, FieldValue>;
+  check?: Check;
 }
 export interface ChangeOperation {
   operationId: string;

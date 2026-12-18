@@ -7,6 +7,7 @@ import {
   TYPE_TECHNICAL,
   TYPE_NOTE,
   TYPE_PAGE,
+  TYPE_CHECK,
   type LocalNotes,
   type NoteInput,
 } from '@my-notes/shared/local-notes';
@@ -24,6 +25,8 @@ import { parentNote, parentPath } from './parent-options';
 import { recordRelations } from './record-relations';
 import { MergeRecordDialog } from './MergeRecordDialog';
 import { RecordLinks } from './RecordLinks';
+import { CheckFields, checkDraft } from './CheckFields';
+import { CheckActions, CheckResults } from './CheckResults';
 
 function messageInk(color: string) {
   const rgb = [1, 3, 5].map((start) => Number.parseInt(color.slice(start, start + 2), 16) / 255);
@@ -83,6 +86,7 @@ export function RecordDetail({
   const notePeriod = period ?? { timestamp: end, startedAt: defaultNoteStart(notes, end) };
   const isTask = record.typeId === TYPE_TASK;
   const isPage = record.typeId === TYPE_PAGE;
+  const isCheck = record.typeId === TYPE_CHECK;
   const isHierarchical = types.find((type) => type.id === record.typeId)?.hierarchical ?? false;
   const editLabel = isPage
     ? 'Редактировать страницу'
@@ -109,11 +113,14 @@ export function RecordDetail({
   }, [confirmingDeletion]);
   const [editingNote, setEditingNote] = useState<Note>();
   const [showTechnical, setShowTechnical] = useState(false);
-  const [selectedTab, setSelectedTab] = useState(isPage ? 'text' : 'history');
+  const [selectedTab, setSelectedTab] = useState(isPage ? 'text' : isCheck ? 'results' : 'history');
   const prefix = useId();
   const relations = recordRelations(record, feed, notes, types, references);
   const tabs = [
     ...(isPage ? [{ id: 'text', label: descriptionLabel, icon: <TaskIcon kind="records" /> }] : []),
+    ...(isCheck
+      ? [{ id: 'results', label: 'Результаты проверки', icon: <TaskIcon kind="check" /> }]
+      : []),
     { id: 'history', label: 'История', icon: <TaskIcon kind="history" /> },
     ...(isHierarchical
       ? [{ id: 'children', label: 'Дочерние объекты', icon: <TaskIcon kind="hierarchy" /> }]
@@ -124,6 +131,10 @@ export function RecordDetail({
       icon:
         type.id === TYPE_PAGE ? (
           <TaskIcon kind="page" />
+        ) : type.id === TYPE_TASK ? (
+          <TaskIcon kind="task" />
+        ) : type.id === TYPE_CHECK ? (
+          <TaskIcon kind="check" />
         ) : (
           <span aria-hidden="true">{type.icon || '📄'}</span>
         ),
@@ -136,6 +147,7 @@ export function RecordDetail({
   const [title, setTitle] = useState(record.title ?? '');
   const [description, setDescription] = useState(record.text);
   const [due, setDue] = useState(taskDueDate(record) ?? '');
+  const [schedule, setSchedule] = useState(() => checkDraft(record));
   const [closed, setClosed] = useState(record.fieldValues['field-closed'] === true);
   const [parentId, setParentId] = useState<string | null>(record.parentId ?? null);
   const composer = useRef<HTMLDivElement>(null);
@@ -184,6 +196,7 @@ export function RecordDetail({
         text: values.description,
         textFormat: current.textFormat,
         timestamp: current.timestamp,
+        ...(isCheck ? schedule : {}),
         ...(isHierarchical ? { parentId: values.parentId } : {}),
         fieldValues,
       };
@@ -376,7 +389,7 @@ export function RecordDetail({
         >
           <TaskIcon kind="delete" />
         </button>
-        {![TYPE_NOTE, TYPE_TECHNICAL].includes(record.typeId) && (
+        {![TYPE_NOTE, TYPE_TECHNICAL, TYPE_CHECK].includes(record.typeId) && (
           <button
             type="button"
             className="task-icon-button"
@@ -403,6 +416,7 @@ export function RecordDetail({
             setDescription(record.text);
             setEditBase(record);
             setDue(taskDueDate(record) ?? '');
+            setSchedule(checkDraft(record));
             setClosed(completed);
             setParentId(record.parentId ?? null);
             setError('');
@@ -422,6 +436,9 @@ export function RecordDetail({
             onNavigate={onOpenReference}
           />
         </section>
+      )}
+      {isCheck && !editing && (
+        <CheckActions record={record} service={service} onChange={onChange} disabled={saving} />
       )}
       {(!isPage || activeTab === 'history') && (
         <div className="task-detail-actions">
@@ -517,6 +534,7 @@ export function RecordDetail({
                 </label>
               </>
             )}
+            {isCheck && <CheckFields value={schedule} onChange={setSchedule} />}
             <div className="task-edit-actions">
               <button type="submit">
                 {isPage ? 'Сохранить страницу' : isTask ? 'Сохранить задачу' : 'Сохранить запись'}
@@ -700,18 +718,27 @@ export function RecordDetail({
             tabIndex={0}
           >
             {activeTab === tab.id &&
-              (tab.id === 'children'
-                ? renderRecords(relations.children, 'Прямые потомки')
-                : related && (
-                    <>
-                      <h3>В описании</h3>
-                      {renderRecords(related.direct, 'Объекты из описания')}
-                      <h3>Ссылаются на этот объект</h3>
-                      {renderRecords(related.incoming, 'Объекты с обратными ссылками')}
-                      <h3>В заметках</h3>
-                      {renderRecords(related.indirect, 'Объекты из заметок')}
-                    </>
-                  ))}
+              (tab.id === 'children' ? (
+                renderRecords(relations.children, 'Прямые потомки')
+              ) : tab.id === 'results' ? (
+                <CheckResults checks={[record]} />
+              ) : tab.id === TYPE_CHECK && related ? (
+                <CheckResults
+                  checks={[...related.direct, ...related.incoming, ...related.indirect]}
+                  onOpen={onOpenReference}
+                />
+              ) : (
+                related && (
+                  <>
+                    <h3>В описании</h3>
+                    {renderRecords(related.direct, 'Объекты из описания')}
+                    <h3>Ссылаются на этот объект</h3>
+                    {renderRecords(related.incoming, 'Объекты с обратными ссылками')}
+                    <h3>В заметках</h3>
+                    {renderRecords(related.indirect, 'Объекты из заметок')}
+                  </>
+                )
+              ))}
           </div>
         ))}
       {editingNote && (

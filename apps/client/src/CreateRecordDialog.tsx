@@ -1,7 +1,8 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { TYPE_PAGE, TYPE_TASK, type LocalNotes } from '@my-notes/shared/local-notes';
+import { TYPE_CHECK, TYPE_PAGE, TYPE_TASK, type LocalNotes } from '@my-notes/shared/local-notes';
 import type { FieldValue, Note, NoteType } from '@my-notes/shared/notes';
 import { ParentSelect } from './ParentSelect';
+import { CheckFields, checkDraft } from './CheckFields';
 
 export function CreateRecordDialog({
   parent,
@@ -38,6 +39,7 @@ export function CreateRecordDialog({
   const [portalContainer, setPortalContainer] = useState<HTMLElement | null>(null);
   const [title, setTitle] = useState(initialTitle);
   const [due, setDue] = useState('');
+  const [schedule, setSchedule] = useState(checkDraft);
   const [text, setText] = useState('');
   const [parentId, setParentId] = useState<string | null>(parent?.id ?? null);
   const [fieldValues, setFieldValues] = useState<Record<string, FieldValue>>({});
@@ -68,6 +70,7 @@ export function CreateRecordDialog({
           title,
           text,
           textFormat: 'plain',
+          ...(recordType?.id === TYPE_CHECK ? schedule : {}),
           ...((recordType?.hierarchical ?? true) ? { parentId } : {}),
           fieldValues: {
             ...fieldValues,
@@ -138,6 +141,9 @@ export function CreateRecordDialog({
                 Срок задачи
                 <input type="date" value={due} onChange={(event) => setDue(event.target.value)} />
               </label>
+            )}
+            {recordType?.id === TYPE_CHECK && (
+              <CheckFields value={schedule} onChange={setSchedule} />
             )}
             {extraFields?.map((field) => (
               <label key={field.id}>

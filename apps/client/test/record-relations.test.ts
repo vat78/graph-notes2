@@ -71,7 +71,7 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
       const relations = select(before);
       assert.deepEqual(
         relations.types.map(({ label }) => label),
-        ['Страницы', 'Задачи', 'Люди', 'Контакты', 'Фирмы', 'Теги', 'Документы'],
+        ['Страницы', 'Задачи', 'Проверки', 'Люди', 'Контакты', 'Фирмы', 'Теги', 'Документы'],
       );
       assert.deepEqual(
         relations.children.map((note) => note.id),

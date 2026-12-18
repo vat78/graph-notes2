@@ -1,4 +1,4 @@
-import { TYPE_NOTE } from '@my-notes/shared/local-notes';
+import { TYPE_CHECK, TYPE_NOTE } from '@my-notes/shared/local-notes';
 import { parseReferences } from '@my-notes/shared/references';
 import type { Note } from '@my-notes/shared/notes';
 
@@ -21,8 +21,15 @@ export function noteAlarms(notes: Note[]) {
     notes.filter((note) => !note.deletedAt).map((note) => [note.id, note.title || 'Запись']),
   );
   return notes.flatMap((note) => {
-    const startsAt = Date.parse(note.startedAt ?? '');
-    if (note.typeId !== TYPE_NOTE || note.deletedAt || !Number.isFinite(startsAt)) return [];
+    const startsAt = Date.parse(
+      note.typeId === TYPE_CHECK ? note.timestamp : (note.startedAt ?? ''),
+    );
+    if (
+      (note.typeId !== TYPE_NOTE && note.typeId !== TYPE_CHECK) ||
+      note.deletedAt ||
+      !Number.isFinite(startsAt)
+    )
+      return [];
     const source = note.title || resolveReferences(note.text, note.textFormat, titles);
     return [{ id: note.id, startsAt, title: source.slice(0, 240) || 'Заметка' }];
   });

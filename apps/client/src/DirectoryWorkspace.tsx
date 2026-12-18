@@ -30,6 +30,7 @@ export function DirectoryWorkspace({
   onShowRecord: (note: Note) => void;
 }) {
   const config = directories[view];
+  const createTextLabel = 'createTextLabel' in config ? config.createTextLabel : undefined;
   const [selectedId, setSelectedId] = useState(initialSelectedId);
   const [creating, setCreating] = useState<{ parent?: Note }>();
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
@@ -97,14 +98,14 @@ export function DirectoryWorkspace({
           notes={notes}
           service={service}
           renderText={
-            view === 'pages'
+            createTextLabel
               ? (props) => (
                   <div className="reference-editor-field">
-                    <span>Текст страницы</span>
+                    <span>{createTextLabel}</span>
                     <ReferenceEditor
                       {...props}
                       compact
-                      label="Текст страницы"
+                      label={createTextLabel}
                       format="plain"
                       notes={notes}
                       types={types}

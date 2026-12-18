@@ -12,6 +12,7 @@ import {
   TYPE_NOTE,
   TYPE_TASK,
   TYPE_PAGE,
+  TYPE_CHECK,
   TYPE_USER,
   TYPE_TECHNICAL,
 } from '@my-notes/shared/local-notes';
@@ -64,8 +65,8 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
     it('seeds once, with stable identity and a queued snapshot for every entity', async () => {
       const data = await service.snapshot();
       assert.equal(data.notes.length, 3);
-      assert.equal(data.types.length, 9);
-      assert.equal(data.operations.length, 12);
+      assert.equal(data.types.length, 10);
+      assert.equal(data.operations.length, 13);
       assert.equal(data.notes.find((n) => n.id === DEMO_USER)?.authorId, DEMO_USER);
       assert.ok(data.deviceId);
       for (const [name, hierarchical, searchSymbol] of [
@@ -74,6 +75,7 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
         ['contact', false, '@'],
         ['firm', true, '^'],
         ['page', false, '~'],
+        ['check', false, '%'],
       ] as const) {
         const type = data.types.find((t) => t.name === name)!;
         assert.equal(type.referenceable, true);
@@ -84,7 +86,7 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
       assert.equal(data.types.find((t) => t.id === TYPE_TASK)?.searchSymbol, '&');
       assert.deepEqual(
         data.operations.map((o) => o.sequence),
-        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
       );
       for (const operation of data.operations) {
         assert.equal(operation.baseRevisionId, null);
@@ -459,7 +461,9 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
         const before = await service.snapshot();
         await store.close();
         const db = new DatabaseSync(join(directory, 'test.sqlite'));
-        db.exec('ALTER TABLE notes DROP COLUMN startedAt; PRAGMA user_version = 2;');
+        db.exec(
+          'ALTER TABLE notes DROP COLUMN startedAt; ALTER TABLE notes DROP COLUMN "check"; PRAGMA user_version = 2;',
+        );
         db.close();
         store = await open();
         service = new LocalNotes(store);
@@ -507,7 +511,7 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
         }
       }
     });
-    for (const version of ['1', '2', '3']) {
+    for (const version of ['1', '2', '3', '4']) {
       it(`upgrades default types from version ${version} atomically and only once`, async () => {
         await store.transaction(async (tx) => {
           const task = (await tx.getType(TYPE_TASK))!;
@@ -521,10 +525,12 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
         await store.close();
         const addedIds =
           version === '1'
-            ? ['type-person', 'type-tag', 'type-contact', 'type-firm', TYPE_PAGE]
+            ? ['type-person', 'type-tag', 'type-contact', 'type-firm', TYPE_PAGE, TYPE_CHECK]
             : version === '2'
-              ? ['type-firm', TYPE_PAGE]
-              : [TYPE_PAGE];
+              ? ['type-firm', TYPE_PAGE, TYPE_CHECK]
+              : version === '3'
+                ? [TYPE_PAGE, TYPE_CHECK]
+                : [TYPE_CHECK];
         if (kind === 'SQLite') {
           const db = new DatabaseSync(join(directory, 'test.sqlite'));
           for (const id of addedIds) {
@@ -560,7 +566,7 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
           version === '1' ? [...addedIds, TYPE_TASK] : addedIds,
         );
         assert.equal(added.at(-1)!.baseRevisionId, version === '1' ? 'server-task-revision' : null);
-        assert.equal(await store.transaction((tx) => tx.getMeta('defaultTypesVersion')), '4');
+        assert.equal(await store.transaction((tx) => tx.getMeta('defaultTypesVersion')), '5');
         const page = upgraded.types.find((t) => t.id === TYPE_PAGE)!;
         assert.equal(page.name, 'page');
         assert.equal(page.searchSymbol, '~');
