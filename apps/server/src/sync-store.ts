@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { ChangeOperation, Note, NoteType } from '@my-notes/shared/notes';
 import type { ChangePage, PushResult, ServerChange } from '@my-notes/shared/sync';
 import { noteReferences } from '@my-notes/shared/references';
-import { TYPE_TECHNICAL, TYPE_USER, DEMO_USER } from '@my-notes/shared/local-notes';
+import { TYPE_PAGE, TYPE_TECHNICAL, TYPE_USER, DEMO_USER } from '@my-notes/shared/local-notes';
 
 class ValidationError extends Error {}
 
@@ -44,6 +44,11 @@ export class SyncStore {
         throw new ValidationError('Название типа занято.');
       if (type.referenceable && !type.searchSymbol.trim())
         throw new ValidationError('Нужен символ поиска.');
+      if (
+        type.id === TYPE_PAGE &&
+        (type.name !== 'page' || !type.referenceable || type.hierarchical || type.fields.length)
+      )
+        throw new ValidationError('Структура и название типа page фиксированы.');
       if (
         new Set(type.fields.map((f) => f.id)).size !== type.fields.length ||
         new Set(type.fields.map((f) => f.name)).size !== type.fields.length

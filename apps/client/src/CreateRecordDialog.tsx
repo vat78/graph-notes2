@@ -1,5 +1,5 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react';
-import { TYPE_TASK, type LocalNotes } from '@my-notes/shared/local-notes';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { TYPE_PAGE, TYPE_TASK, type LocalNotes } from '@my-notes/shared/local-notes';
 import type { FieldValue, Note, NoteType } from '@my-notes/shared/notes';
 import { ParentSelect } from './ParentSelect';
 
@@ -11,6 +11,7 @@ export function CreateRecordDialog({
   initialTitle = '',
   notes,
   service,
+  renderText,
   onSaved,
   onCancel,
 }: {
@@ -21,6 +22,12 @@ export function CreateRecordDialog({
   initialTitle?: string;
   notes: Note[];
   service: LocalNotes;
+  renderText?: (props: {
+    text: string;
+    onChange: (value: string) => void;
+    disabled: boolean;
+    portalContainer: HTMLElement | null;
+  }) => ReactNode;
   onSaved: (task: Note) => Promise<void>;
   onCancel: () => void;
 }) {
@@ -183,15 +190,14 @@ export function CreateRecordDialog({
                 )}
               </label>
             ))}
-            <label>
-              Описание
-              <textarea
-                aria-label="Описание"
-                rows={3}
-                value={text}
-                onChange={(event) => setText(event.target.value)}
-              />
-            </label>
+            {renderText ? (
+              renderText({ text, onChange: setText, disabled: saving || !!saved, portalContainer })
+            ) : (
+              <label>
+                {recordType?.id === TYPE_PAGE ? 'Текст страницы' : 'Описание'}
+                <textarea rows={3} value={text} onChange={(event) => setText(event.target.value)} />
+              </label>
+            )}
           </fieldset>
           {error && (
             <p className="task-detail-error" role="alert">

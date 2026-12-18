@@ -1,4 +1,5 @@
 import type { Note } from '@my-notes/shared/notes';
+import { TYPE_PAGE } from '@my-notes/shared/local-notes';
 
 export const directories = {
   people: {
@@ -33,6 +34,17 @@ export const directories = {
     createLabel: 'Добавить тег',
     createTitle: 'Новый тег',
     childLabel: 'Добавить вложенный тег',
+  },
+  pages: {
+    label: 'Страницы',
+    typeIds: [TYPE_PAGE],
+    hierarchical: false,
+    searchLabel: 'Поиск страницы',
+    backLabel: 'К списку страниц',
+    placeholder: 'Выберите страницу',
+    createLabel: 'Добавить страницу',
+    createTitle: 'Новая страница',
+    childLabel: '',
   },
 } as const;
 

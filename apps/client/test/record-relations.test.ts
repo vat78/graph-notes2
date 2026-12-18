@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { noteReferences } from '@my-notes/shared/references';
-import { TYPE_NOTE, TYPE_TASK } from '@my-notes/shared/local-notes';
+import { noteReferences, referenceSearch } from '@my-notes/shared/references';
+import { TYPE_NOTE, TYPE_PAGE, TYPE_TASK } from '@my-notes/shared/local-notes';
 import { recordFeed } from '../src/record-feed.ts';
 import { recordRelations } from '../src/record-relations.ts';
 import { syncFixture } from './sync-fixture.ts';
@@ -71,7 +71,7 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
       const relations = select(before);
       assert.deepEqual(
         relations.types.map(({ label }) => label),
-        ['Задачи', 'Люди', 'Контакты', 'Фирмы', 'Теги', 'Документы'],
+        ['Страницы', 'Задачи', 'Люди', 'Контакты', 'Фирмы', 'Теги', 'Документы'],
       );
       assert.deepEqual(
         relations.children.map((note) => note.id),
@@ -161,6 +161,9 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
       const historyOnly = await save('type-person', 'Из заметки', '');
       const contact = await save('type-contact', 'Контакт', `[[${tag.id}]]`);
       const firm = await save('type-firm', 'Фирма', `[[${tag.id}]]`);
+      const directPage = await save(TYPE_PAGE, 'Справочная страница', `[[${tag.id}]]`);
+      const incomingPage = await save(TYPE_PAGE, 'Источники', `[[${tag.id}]]`);
+      const indirectPage = await save(TYPE_PAGE, 'Перечень услуг', 'Текст страницы');
       const task = await save(TYPE_TASK, 'Задача', `[[${tag.id}]]`);
       const otherTag = await save('type-tag', 'Другой тег', `[[${tag.id}]]`);
       const customType = await service.saveType({
@@ -188,12 +191,14 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
         textFormat: 'html',
       });
       const current = await service.saveNote(
-        { ...tag, text: `[[${reciprocal.id}]] [[${tag.id}]]` },
+        { ...tag, text: `[[${reciprocal.id}]] [[${tag.id}]] [[${directPage.id}]]` },
         tag.id,
       );
       await service.createLinkedNote(
         tag.id,
-        [anna, reciprocal, historyOnly].map((note) => `[[${note.id}]]`).join(' '),
+        [anna, reciprocal, historyOnly, directPage, indirectPage]
+          .map((note) => `[[${note.id}]]`)
+          .join(' '),
       );
       const before = await service.snapshot();
       const select = (data: typeof before) =>
@@ -205,6 +210,15 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
           data.references,
         );
       const relations = select(before);
+      const pages = relations.types.find(({ type }) => type.id === TYPE_PAGE)!;
+      assert.equal(pages.label, 'Страницы');
+      assert.deepEqual(pages.direct, [directPage]);
+      assert.deepEqual(pages.incoming, [incomingPage]);
+      assert.deepEqual(pages.indirect, [indirectPage]);
+      assert.deepEqual(
+        referenceSearch('Открыть ~спРа', 'plain', 13, before.notes, before.types)?.candidates,
+        [directPage],
+      );
       const people = relations.types.find(({ type }) => type.id === 'type-person')!;
       assert.deepEqual(
         people.direct.map((note) => note.id),

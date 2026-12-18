@@ -6,6 +6,7 @@ import { directories, type DirectoryView } from './directories';
 import { DirectoryList } from './DirectoryList';
 import { RecordDetail } from './RecordDetail';
 import { CreateRecordDialog } from './CreateRecordDialog';
+import { ReferenceEditor } from './ReferenceEditor';
 import { recordFeed } from './record-feed';
 import { emptyTaskComposer, taskComposers } from './task-composer';
 
@@ -95,6 +96,25 @@ export function DirectoryWorkspace({
           heading={config.createTitle}
           notes={notes}
           service={service}
+          renderText={
+            view === 'pages'
+              ? (props) => (
+                  <div className="reference-editor-field">
+                    <span>Текст страницы</span>
+                    <ReferenceEditor
+                      {...props}
+                      compact
+                      label="Текст страницы"
+                      format="plain"
+                      notes={notes}
+                      types={types}
+                      service={service}
+                      onRefresh={onChange}
+                    />
+                  </div>
+                )
+              : undefined
+          }
           onCancel={() => setCreating(undefined)}
           onSaved={async (created) => {
             await onChange();

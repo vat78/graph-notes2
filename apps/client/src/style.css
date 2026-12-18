@@ -861,7 +861,7 @@ label {
   list-style: none;
   padding: 0;
 }
-.notes li {
+.notes > li {
   background: white;
   border: 1px solid #d4e1da;
   border-left: 7px solid;
@@ -895,7 +895,7 @@ label {
   padding: 12px;
   min-width: 0;
 }
-.notes li:target {
+.notes > li:target {
   outline: 3px solid #2a7dbe;
 }
 pre {

@@ -15,6 +15,7 @@ import { csvToNotes } from './csv.js';
 export const TYPE_NOTE = 'type-note';
 export const TYPE_USER = 'type-user';
 export const TYPE_TASK = 'type-task';
+export const TYPE_PAGE = 'type-page';
 export const TYPE_TECHNICAL = 'type-technical';
 export const DEMO_USER = 'user-demo';
 export type NoteInput = Pick<Note, 'typeId' | 'text' | 'textFormat'> &
@@ -72,6 +73,17 @@ const additionalTypes: (TypeInput & { id: string; sinceVersion: number })[] = [
     referenceable: true,
     hierarchical: true,
     searchSymbol: '^',
+    fields: [],
+  },
+  {
+    sinceVersion: 4,
+    id: TYPE_PAGE,
+    name: 'page',
+    color: '#e8eaf6',
+    icon: '📄',
+    referenceable: true,
+    hierarchical: false,
+    searchSymbol: '~',
     fields: [],
   },
 ];
@@ -357,7 +369,7 @@ export class LocalNotes {
 
   private async upgradeDefaultTypes(tx: LocalTransaction) {
     const version = Number((await tx.getMeta('defaultTypesVersion')) ?? '1');
-    if (version >= 3) return;
+    if (version >= 4) return;
     const types = await tx.listTypes();
     for (const { sinceVersion, ...definition } of additionalTypes) {
       if (sinceVersion <= version) continue;
@@ -374,7 +386,7 @@ export class LocalNotes {
       await tx.putType(updated);
       await this.queue(tx, 'noteType', updated);
     }
-    await tx.putMeta('defaultTypesVersion', '3');
+    await tx.putMeta('defaultTypesVersion', '4');
   }
 
   snapshot() {
@@ -447,7 +459,7 @@ export class LocalNotes {
         if (structuralChange && (await tx.listNotes()).some((n) => n.typeId === id))
           fail('Изменение структуры используемого типа пока не поддерживается.');
         if (
-          [TYPE_NOTE, TYPE_USER, TYPE_TECHNICAL].includes(previous.id) &&
+          [TYPE_NOTE, TYPE_USER, TYPE_TECHNICAL, TYPE_PAGE].includes(previous.id) &&
           (structuralChange || previous.name !== input.name.trim())
         )
           fail('Структура и название встроенного типа фиксированы.');

@@ -1,7 +1,8 @@
 import type { Note, NoteReference, NoteType } from '@my-notes/shared/notes';
-import { TYPE_TECHNICAL, TYPE_USER } from '@my-notes/shared/local-notes';
+import { TYPE_PAGE, TYPE_TECHNICAL, TYPE_USER } from '@my-notes/shared/local-notes';
 
 const labels: Record<string, string> = {
+  [TYPE_PAGE]: 'Страницы',
   'type-task': 'Задачи',
   'type-person': 'Люди',
   'type-contact': 'Контакты',

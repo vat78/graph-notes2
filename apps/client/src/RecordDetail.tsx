@@ -6,6 +6,7 @@ import {
   TYPE_TASK,
   TYPE_TECHNICAL,
   TYPE_NOTE,
+  TYPE_PAGE,
   type LocalNotes,
   type NoteInput,
 } from '@my-notes/shared/local-notes';
@@ -22,6 +23,7 @@ import { ParentSelect } from './ParentSelect';
 import { parentNote, parentPath } from './parent-options';
 import { recordRelations } from './record-relations';
 import { MergeRecordDialog } from './MergeRecordDialog';
+import { RecordLinks } from './RecordLinks';
 
 function messageInk(color: string) {
   const rgb = [1, 3, 5].map((start) => Number.parseInt(color.slice(start, start + 2), 16) / 255);
@@ -80,10 +82,19 @@ export function RecordDetail({
   const end = useCurrentTime();
   const notePeriod = period ?? { timestamp: end, startedAt: defaultNoteStart(notes, end) };
   const isTask = record.typeId === TYPE_TASK;
+  const isPage = record.typeId === TYPE_PAGE;
   const isHierarchical = types.find((type) => type.id === record.typeId)?.hierarchical ?? false;
-  const editLabel = isTask ? 'Редактировать задачу' : 'Редактировать запись';
-  const deleteLabel = isTask ? 'Удалить задачу' : 'Удалить запись';
-  const descriptionLabel = isTask ? 'Описание задачи' : 'Описание записи';
+  const editLabel = isPage
+    ? 'Редактировать страницу'
+    : isTask
+      ? 'Редактировать задачу'
+      : 'Редактировать запись';
+  const deleteLabel = isPage ? 'Удалить страницу' : isTask ? 'Удалить задачу' : 'Удалить запись';
+  const descriptionLabel = isPage
+    ? 'Текст страницы'
+    : isTask
+      ? 'Описание задачи'
+      : 'Описание записи';
   const titleLabel = isTask ? 'Название задачи' : 'Название';
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -98,10 +109,11 @@ export function RecordDetail({
   }, [confirmingDeletion]);
   const [editingNote, setEditingNote] = useState<Note>();
   const [showTechnical, setShowTechnical] = useState(false);
-  const [selectedTab, setSelectedTab] = useState('history');
+  const [selectedTab, setSelectedTab] = useState(isPage ? 'text' : 'history');
   const prefix = useId();
   const relations = recordRelations(record, feed, notes, types, references);
   const tabs = [
+    ...(isPage ? [{ id: 'text', label: descriptionLabel, icon: <TaskIcon kind="records" /> }] : []),
     { id: 'history', label: 'История', icon: <TaskIcon kind="history" /> },
     ...(isHierarchical
       ? [{ id: 'children', label: 'Дочерние объекты', icon: <TaskIcon kind="hierarchy" /> }]
@@ -109,7 +121,12 @@ export function RecordDetail({
     ...relations.types.map(({ type, label }) => ({
       id: type.id,
       label,
-      icon: <span aria-hidden="true">{type.icon || '📄'}</span>,
+      icon:
+        type.id === TYPE_PAGE ? (
+          <TaskIcon kind="page" />
+        ) : (
+          <span aria-hidden="true">{type.icon || '📄'}</span>
+        ),
     })),
   ];
   const activeTab = tabs.some((tab) => tab.id === selectedTab) ? selectedTab : 'history';
@@ -173,6 +190,7 @@ export function RecordDetail({
       const saved = await service.saveNote(input, current.id, current);
       await onChange();
       onRecordSaved?.(saved);
+      if (isPage) setSelectedTab('text');
       setEditing(false);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
@@ -227,32 +245,12 @@ export function RecordDetail({
     }
   }
   function renderRecords(items: Note[], label: string) {
-    return items.length ? (
-      <ul className="record-relations-list" aria-label={label}>
-        {items.map((note) => (
-          <li key={note.id}>
-            <a
-              className="note-reference"
-              href={`#note-${note.id}`}
-              onClick={(event) => {
-                event.preventDefault();
-                onOpenReference(note);
-              }}
-            >
-              <span aria-hidden="true">{types.find((type) => type.id === note.typeId)?.icon}</span>
-              {note.title ?? 'Без названия'}
-            </a>
-          </li>
-        ))}
-      </ul>
-    ) : (
-      <p className="record-relations-empty">Объектов пока нет</p>
-    );
+    return <RecordLinks items={items} label={label} types={types} onOpen={onOpenReference} />;
   }
   return (
     <section
       className="task-conversation"
-      aria-label={`${isTask ? 'Задача' : 'Запись'}: ${record.title}`}
+      aria-label={`${isPage ? 'Страница' : isTask ? 'Задача' : 'Запись'}: ${record.title}`}
     >
       {merging && (
         <MergeRecordDialog
@@ -353,7 +351,7 @@ export function RecordDetail({
                 </a>
               </span>
             )}
-            <span>Автор: {author?.title ?? 'Недоступный автор'}</span>
+            {!isPage && <span>Автор: {author?.title ?? 'Недоступный автор'}</span>}
             {isTask && (
               <span>
                 Срок:{' '}
@@ -414,7 +412,7 @@ export function RecordDetail({
           <TaskIcon kind="edit" />
         </button>
       </header>
-      {!editing && record.text && (
+      {!isPage && !editing && record.text && (
         <section className="task-description" aria-label={descriptionLabel}>
           <ReferenceText
             text={record.text}
@@ -425,26 +423,28 @@ export function RecordDetail({
           />
         </section>
       )}
-      <div className="task-detail-actions">
-        {onCreateSubtask && (
-          <button type="button" className="secondary" onClick={onCreateSubtask} disabled={saving}>
-            <TaskIcon kind="add" />
-            {childLabel}
-          </button>
-        )}
-        {activeTab === 'history' && (
-          <button
-            type="button"
-            className="task-icon-button task-technical-filter"
-            aria-label="Показывать технические заметки"
-            title={showTechnical ? 'Скрыть технические заметки' : 'Показать технические заметки'}
-            aria-pressed={showTechnical}
-            onClick={() => setShowTechnical(!showTechnical)}
-          >
-            <TaskIcon kind="hammer" />
-          </button>
-        )}
-      </div>
+      {(!isPage || activeTab === 'history') && (
+        <div className="task-detail-actions">
+          {onCreateSubtask && (
+            <button type="button" className="secondary" onClick={onCreateSubtask} disabled={saving}>
+              <TaskIcon kind="add" />
+              {childLabel}
+            </button>
+          )}
+          {activeTab === 'history' && (
+            <button
+              type="button"
+              className="task-icon-button task-technical-filter"
+              aria-label="Показывать технические заметки"
+              title={showTechnical ? 'Скрыть технические заметки' : 'Показать технические заметки'}
+              aria-pressed={showTechnical}
+              onClick={() => setShowTechnical(!showTechnical)}
+            >
+              <TaskIcon kind="hammer" />
+            </button>
+          )}
+        </div>
+      )}
       {editing && (
         <form
           className="task-edit"
@@ -454,7 +454,13 @@ export function RecordDetail({
           }}
         >
           <fieldset disabled={saving || sending}>
-            <legend>{isTask ? 'Редактирование задачи' : 'Редактирование записи'}</legend>
+            <legend>
+              {isPage
+                ? 'Редактирование страницы'
+                : isTask
+                  ? 'Редактирование задачи'
+                  : 'Редактирование записи'}
+            </legend>
             <label>
               {titleLabel}
               <input
@@ -512,7 +518,9 @@ export function RecordDetail({
               </>
             )}
             <div className="task-edit-actions">
-              <button type="submit">{isTask ? 'Сохранить задачу' : 'Сохранить запись'}</button>
+              <button type="submit">
+                {isPage ? 'Сохранить страницу' : isTask ? 'Сохранить задачу' : 'Сохранить запись'}
+              </button>
               <button type="button" className="secondary" onClick={() => setEditing(false)}>
                 Отмена
               </button>
@@ -561,6 +569,26 @@ export function RecordDetail({
           </button>
         ))}
       </div>
+      {isPage && (
+        <div
+          className="record-panel record-relations"
+          role="tabpanel"
+          id={`${prefix}-panel-text`}
+          aria-labelledby={`${prefix}-tab-text`}
+          hidden={activeTab !== 'text'}
+          tabIndex={0}
+        >
+          {!editing && (
+            <ReferenceText
+              text={record.text}
+              format={record.textFormat}
+              notes={notes}
+              types={types}
+              onNavigate={onOpenReference}
+            />
+          )}
+        </div>
+      )}
       <div
         className="record-panel record-history"
         role="tabpanel"
@@ -660,7 +688,7 @@ export function RecordDetail({
         </form>
       </div>
       {tabs
-        .filter((tab) => tab.id !== 'history')
+        .filter((tab) => tab.id !== 'history' && tab.id !== 'text')
         .map((tab) => (
           <div
             key={tab.id}

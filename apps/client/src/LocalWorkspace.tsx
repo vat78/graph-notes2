@@ -2,6 +2,7 @@ import { useCurrentTime } from './use-current-time';
 import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from 'react';
 import {
   TYPE_NOTE,
+  TYPE_PAGE,
   TYPE_TASK,
   TYPE_TECHNICAL,
   DEMO_USER,
@@ -32,6 +33,9 @@ import { directories, type AppView } from './directories';
 import { MergeRecordDialog } from './MergeRecordDialog';
 import { TaskIcon } from './TaskIcon';
 import { SearchWorkspace } from './SearchWorkspace';
+import { RecordLinks } from './RecordLinks';
+import { recordFeed } from './record-feed';
+import { recordRelations } from './record-relations';
 
 let opening: Promise<LocalNotes> | undefined;
 type Snapshot = Awaited<ReturnType<LocalNotes['snapshot']>>;
@@ -87,6 +91,7 @@ export function LocalWorkspace({
   const [typeEditing, setTypeEditing] = useState<string>();
   const [typeDraft, setTypeDraft] = useState<TypeInput>(newType);
   const [recordTarget, setRecordTarget] = useState<string>();
+  const [showPagesFor, setShowPagesFor] = useState<string>();
   useEffect(() => {
     if (!recordTarget) return;
     const frame = requestAnimationFrame(() => {
@@ -315,7 +320,7 @@ export function LocalWorkspace({
           service={service}
           onChange={async () => setData(await service.snapshot())}
         />
-      ) : view === 'people' || view === 'firms' || view === 'tags' ? (
+      ) : view === 'people' || view === 'firms' || view === 'tags' || view === 'pages' ? (
         <DirectoryWorkspace
           key={view}
           view={view}
@@ -558,7 +563,7 @@ export function LocalWorkspace({
                     setDraft({
                       typeId: next.id,
                       text: draft.text,
-                      textFormat: draft.textFormat,
+                      textFormat: next.id === TYPE_PAGE ? 'plain' : draft.textFormat,
                       ...(next.referenceable ? { title: '' } : {}),
                       ...(next.hierarchical ? { parentId: null } : {}),
                     });
@@ -594,20 +599,22 @@ export function LocalWorkspace({
                   disabled={busy}
                 />
               )}
-              <label>
-                Формат
-                <select
-                  aria-label="Формат текста"
-                  value={draft.textFormat}
-                  onChange={(event) =>
-                    setDraft({ ...draft, textFormat: event.target.value as Note['textFormat'] })
-                  }
-                >
-                  <option>plain</option>
-                  <option>markdown</option>
-                  <option>html</option>
-                </select>
-              </label>
+              {draft.typeId !== TYPE_PAGE && (
+                <label>
+                  Формат
+                  <select
+                    aria-label="Формат текста"
+                    value={draft.textFormat}
+                    onChange={(event) =>
+                      setDraft({ ...draft, textFormat: event.target.value as Note['textFormat'] })
+                    }
+                  >
+                    <option>plain</option>
+                    <option>markdown</option>
+                    <option>html</option>
+                  </select>
+                </label>
+              )}
               <ReferenceEditor
                 disabled={busy}
                 key={`${editing ?? 'new'}-${editorVersion}`}
@@ -632,7 +639,7 @@ export function LocalWorkspace({
                   onChange={(period) => setDraft({ ...draft, ...period })}
                 />
               )}
-              {editing && draft.typeId !== TYPE_NOTE && (
+              {editing && draft.typeId !== TYPE_NOTE && draft.typeId !== TYPE_PAGE && (
                 <label>
                   Время записи (ISO 8601)
                   <input
@@ -709,6 +716,16 @@ export function LocalWorkspace({
           <ul className="notes">
             {[...data.notes].sort(compareNotesNewestFirst).map((note) => {
               const noteType = data.types.find((t) => t.id === note.typeId);
+              const pageLinks =
+                showPagesFor === note.id
+                  ? recordRelations(
+                      note,
+                      recordFeed(note.id, data.notes, data.types, data.references),
+                      data.notes,
+                      data.types,
+                      data.references,
+                    ).types.find(({ type }) => type.id === TYPE_PAGE)
+                  : undefined;
               return (
                 <li
                   key={note.id}
@@ -733,8 +750,33 @@ export function LocalWorkspace({
                       format={note.textFormat}
                       notes={data.notes}
                       types={data.types}
+                      onNavigate={showRecord}
                     />
                   </p>
+                  {noteType?.referenceable &&
+                    data.types.some((type) => type.id === TYPE_PAGE && !type.deletedAt) && (
+                      <button
+                        type="button"
+                        className="task-icon-button"
+                        aria-label="Связанные страницы"
+                        title="Связанные страницы"
+                        aria-expanded={showPagesFor === note.id}
+                        onClick={() =>
+                          setShowPagesFor(showPagesFor === note.id ? undefined : note.id)
+                        }
+                      >
+                        <TaskIcon kind="page" />
+                      </button>
+                    )}
+                  {pageLinks && (
+                    <RecordLinks
+                      items={[...pageLinks.direct, ...pageLinks.incoming, ...pageLinks.indirect]}
+                      label="Связанные страницы"
+                      empty="Связанных страниц пока нет"
+                      types={data.types}
+                      onOpen={showRecord}
+                    />
+                  )}
                   <details>
                     <summary>Данные записи</summary>
                     <pre>{JSON.stringify(note, null, 2)}</pre>

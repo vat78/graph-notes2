@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { referenceSearch } from '@my-notes/shared/references';
-import { TYPE_TASK, type LocalNotes } from '@my-notes/shared/local-notes';
+import { TYPE_PAGE, TYPE_TASK, type LocalNotes } from '@my-notes/shared/local-notes';
 import type { Note, NoteType } from '@my-notes/shared/notes';
 import { ReferenceText } from './ReferenceText';
 import { LexicalComposer } from '@lexical/react/LexicalComposer';
@@ -151,7 +151,7 @@ function EditorInput({
         })),
         ...search.types.map((type) => ({
           key: `create-${type.id}`,
-          title: `Создать ${type.name}`,
+          title: type.id === TYPE_PAGE ? 'Создать страницу' : `Создать ${type.name}`,
           type,
           targetId: undefined,
         })),
@@ -370,7 +370,9 @@ function EditorInput({
         createPortal(
           <CreateRecordDialog
             recordType={creating.type}
-            heading={`Создать ${creating.type.name}`}
+            heading={
+              creating.type.id === TYPE_PAGE ? 'Новая страница' : `Создать ${creating.type.name}`
+            }
             initialTitle={creating.title}
             notes={notes}
             service={service}

@@ -249,7 +249,7 @@ function equivalentSeed(op: ChangeOperation, change: ServerChange) {
   ];
   const addedType =
     op.entity === 'noteType' &&
-    ['type-person', 'type-tag', 'type-contact', 'type-firm'].includes(op.entityId);
+    ['type-person', 'type-tag', 'type-contact', 'type-firm', 'type-page'].includes(op.entityId);
   const originalSeed = op.sequence === ids.indexOf(op.entityId) + 1;
   if ((!addedType && !originalSeed) || op.baseRevisionId !== null) return false;
   const content = (record: Note | NoteType) => {

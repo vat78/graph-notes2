@@ -8,7 +8,16 @@ import { TaskIcon } from './TaskIcon';
 import { LocalWorkspace } from './LocalWorkspace';
 import { readServerToken, saveServerToken, serverRequest } from './server-connection';
 
-const views = ['tasks', 'calendar', 'projects', 'people', 'firms', 'tags', 'records'] as const;
+const views = [
+  'tasks',
+  'calendar',
+  'projects',
+  'people',
+  'firms',
+  'tags',
+  'pages',
+  'records',
+] as const;
 const viewLabels: Record<AppView, string> = {
   tasks: 'Список задач',
   calendar: 'Календарь',
@@ -16,6 +25,7 @@ const viewLabels: Record<AppView, string> = {
   people: directories.people.label,
   firms: directories.firms.label,
   tags: directories.tags.label,
+  pages: directories.pages.label,
   records: 'Записи',
   search: 'Полнотекстовый поиск',
 };
@@ -27,6 +37,7 @@ const viewIcons = {
   people: 'author',
   firms: 'firm',
   tags: 'tag',
+  pages: 'page',
   records: 'records',
 } as const;
 

@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { LocalNotes, TYPE_NOTE, TYPE_TASK } from '@my-notes/shared/local-notes';
+import { LocalNotes, TYPE_NOTE, TYPE_PAGE, TYPE_TASK } from '@my-notes/shared/local-notes';
 import { SyncClient, type SyncTransport } from '@my-notes/shared/sync';
 import type { LocalStore } from '@my-notes/shared/notes';
 import { IndexedDbStore } from '../src/storage/indexeddb.ts';
@@ -56,13 +56,22 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
       let a = await open(0);
       const b = await open(1);
       const seed = (await b.snapshot()).notes.find((n) => n.id === 'note-demo')!;
-      await b.saveNote({ ...seed, text: 'seed edited offline' }, seed.id);
+      const page = await b.saveNote({
+        typeId: TYPE_PAGE,
+        title: 'Страница для синхронизации',
+        text: 'Страница создана офлайн',
+        textFormat: 'plain',
+      });
+      const editedSeed = `seed edited offline [[${page.id}]]`;
+      await b.saveNote({ ...seed, text: editedSeed }, seed.id);
       await sync(a);
       await sync(b);
       await sync(a);
-      assert.equal(
-        (await a.snapshot()).notes.find((n) => n.id === seed.id)?.text,
-        'seed edited offline',
+      const receivedPage = await a.snapshot();
+      assert.equal(receivedPage.notes.find((n) => n.id === seed.id)?.text, editedSeed);
+      assert.equal(receivedPage.notes.find((n) => n.id === page.id)?.text, page.text);
+      assert(
+        receivedPage.references.some((ref) => ref.sourceId === seed.id && ref.targetId === page.id),
       );
       assert.equal((await b.snapshot()).operations.length, 0);
       const note = await a.saveNote({
