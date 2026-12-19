@@ -166,7 +166,7 @@ export function CalendarWorkspace({
           service={service}
           onRefresh={onChange}
           onCancel={() => setEditing(undefined)}
-          onSaved={async () => {
+          onDone={async () => {
             await onChange();
             setEditing(undefined);
           }}

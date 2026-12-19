@@ -750,7 +750,7 @@ export function RecordDetail({
           service={service}
           onCancel={() => setEditingNote(undefined)}
           onRefresh={onChange}
-          onSaved={async () => {
+          onDone={async () => {
             await onChange();
             setEditingNote(undefined);
           }}

@@ -409,6 +409,7 @@ main.app-shell {
 }
 .note-edit-dialog footer {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 10px;
   padding: 0 20px 18px;
@@ -418,6 +419,13 @@ main.app-shell {
 }
 .note-edit-dialog .secondary {
   margin: 0;
+}
+.note-edit-dialog .note-delete-action {
+  margin-inline-end: auto;
+  color: #7c281d;
+}
+.note-edit-dialog .note-delete-confirm {
+  background: #7c281d;
 }
 .merge-record-dialog p {
   overflow-wrap: anywhere;
