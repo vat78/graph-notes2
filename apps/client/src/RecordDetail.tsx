@@ -89,18 +89,25 @@ export function RecordDetail({
   const isTask = record.typeId === TYPE_TASK;
   const isPage = record.typeId === TYPE_PAGE;
   const isCheck = record.typeId === TYPE_CHECK;
-  const isHierarchical = types.find((type) => type.id === record.typeId)?.hierarchical ?? false;
-  const editLabel = isPage
-    ? 'Редактировать страницу'
-    : isTask
-      ? 'Редактировать задачу'
-      : 'Редактировать запись';
-  const deleteLabel = isPage ? 'Удалить страницу' : isTask ? 'Удалить задачу' : 'Удалить запись';
+  const isNote = record.typeId === TYPE_NOTE;
+  const recordType = types.find((type) => type.id === record.typeId);
+  const isHierarchical = recordType?.hierarchical ?? false;
+  const hasHistory = recordType?.referenceable ?? false;
+  const hasTextTab = isPage || !hasHistory;
+  const defaultTab = hasTextTab ? 'text' : isCheck ? 'results' : 'history';
+  const recordHeading = record.title ?? (isNote ? 'Заметка' : (recordType?.name ?? 'Запись'));
+  const recordLabel = isPage ? 'страницу' : isTask ? 'задачу' : isNote ? 'заметку' : 'запись';
+  const editLabel = `Редактировать ${recordLabel}`;
+  const deleteLabel = `Удалить ${recordLabel}`;
   const descriptionLabel = isPage
     ? 'Текст страницы'
     : isTask
       ? 'Описание задачи'
-      : 'Описание записи';
+      : isNote
+        ? 'Текст заметки'
+        : hasTextTab
+          ? 'Текст записи'
+          : 'Описание записи';
   const titleLabel = isTask ? 'Название задачи' : 'Название';
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -115,7 +122,7 @@ export function RecordDetail({
   }, [confirmingDeletion]);
   const [editingNote, setEditingNote] = useState<Note>();
   const [showTechnical, setShowTechnical] = useState(false);
-  const [selectedTab, setSelectedTab] = useState(isPage ? 'text' : isCheck ? 'results' : 'history');
+  const [selectedTab, setSelectedTab] = useState(defaultTab);
   const prefix = useId();
   const overview = useRef<HTMLElement>(null);
   const [overviewExpanded, setOverviewExpanded] = useState(false);
@@ -146,11 +153,13 @@ export function RecordDetail({
     overviewExpanded || overviewOverflow.heading || overviewOverflow.description;
   const relations = recordRelations(record, feed, notes, types, references);
   const tabs = [
-    ...(isPage ? [{ id: 'text', label: descriptionLabel, icon: <TaskIcon kind="records" /> }] : []),
+    ...(hasTextTab
+      ? [{ id: 'text', label: descriptionLabel, icon: <TaskIcon kind="records" /> }]
+      : []),
     ...(isCheck
       ? [{ id: 'results', label: 'Результаты проверки', icon: <TaskIcon kind="check" /> }]
       : []),
-    { id: 'history', label: 'История', icon: <TaskIcon kind="history" /> },
+    ...(hasHistory ? [{ id: 'history', label: 'История', icon: <TaskIcon kind="history" /> }] : []),
     ...(isHierarchical
       ? [{ id: 'children', label: 'Дочерние объекты', icon: <TaskIcon kind="hierarchy" /> }]
       : []),
@@ -169,7 +178,7 @@ export function RecordDetail({
         ),
     })),
   ];
-  const activeTab = tabs.some((tab) => tab.id === selectedTab) ? selectedTab : 'history';
+  const activeTab = tabs.some((tab) => tab.id === selectedTab) ? selectedTab : defaultTab;
   const related = relations.types.find(({ type }) => type.id === activeTab);
   const visibleFeed = showTechnical ? feed : feed.filter((note) => note.typeId !== TYPE_TECHNICAL);
   const [editBase, setEditBase] = useState(record);
@@ -221,7 +230,7 @@ export function RecordDetail({
       }
       const input: NoteInput = {
         typeId: current.typeId,
-        title: values.title,
+        ...(hasHistory ? { title: values.title } : {}),
         text: values.description,
         textFormat: current.textFormat,
         timestamp: current.timestamp,
@@ -232,7 +241,7 @@ export function RecordDetail({
       const saved = await service.saveNote(input, current.id, current);
       await onChange();
       onRecordSaved?.(saved);
-      if (isPage) setSelectedTab('text');
+      if (hasTextTab) setSelectedTab('text');
       setEditing(false);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
@@ -292,7 +301,11 @@ export function RecordDetail({
   return (
     <section
       className="task-conversation"
-      aria-label={`${isPage ? 'Страница' : isTask ? 'Задача' : 'Запись'}: ${record.title}`}
+      aria-label={
+        record.title
+          ? `${isPage ? 'Страница' : isTask ? 'Задача' : 'Запись'}: ${recordHeading}`
+          : recordHeading
+      }
     >
       {merging && (
         <MergeRecordDialog
@@ -322,7 +335,8 @@ export function RecordDetail({
         </header>
         <div className="note-edit-body">
           <p id={`${prefix}-delete-warning`}>
-            Запись «{record.title ?? 'Без названия'}» будет удалена. Отменить удаление нельзя.
+            {record.title ? `Запись «${record.title}»` : isNote ? 'Заметка' : 'Запись'} будет
+            удалена. Отменить удаление нельзя.
           </p>
         </div>
         <footer>
@@ -382,7 +396,7 @@ export function RecordDetail({
                   <TaskIcon kind={completed ? 'done' : 'circle'} />
                 </button>
               )}
-              <h2>{record.title}</h2>
+              <h2>{recordHeading}</h2>
             </div>
             <div className="task-detail-meta">
               {parent && (
@@ -404,6 +418,11 @@ export function RecordDetail({
                 </span>
               )}
               {!isPage && <span>Автор: {author?.title ?? 'Недоступный автор'}</span>}
+              {!hasHistory && (
+                <span>
+                  <time dateTime={record.timestamp}>{noteTimeLabel(record)}</time>
+                </span>
+              )}
               {isTask && (
                 <span>
                   Срок:{' '}
@@ -452,6 +471,10 @@ export function RecordDetail({
               title={editLabel}
               disabled={saving || sending}
               onClick={() => {
+                if (isNote) {
+                  setEditingNote(record);
+                  return;
+                }
                 setTitle(record.title ?? '');
                 setDescription(record.text);
                 setEditBase(record);
@@ -468,7 +491,7 @@ export function RecordDetail({
             </button>
           </div>
         </header>
-        {!isPage && !editing && record.text && (
+        {!hasTextTab && !editing && record.text && (
           <section
             className="task-description"
             aria-label={descriptionLabel}
@@ -487,7 +510,7 @@ export function RecordDetail({
       {isCheck && !editing && (
         <CheckActions record={record} service={service} onChange={onChange} disabled={saving} />
       )}
-      {(!isPage || activeTab === 'history' || showOverviewToggle) && (
+      {(!hasTextTab || activeTab === 'history' || showOverviewToggle || onCreateSubtask) && (
         <div className="task-detail-actions">
           {showOverviewToggle && (
             <button
@@ -537,15 +560,17 @@ export function RecordDetail({
                   ? 'Редактирование задачи'
                   : 'Редактирование записи'}
             </legend>
-            <label>
-              {titleLabel}
-              <input
-                aria-label={titleLabel}
-                required
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-              />
-            </label>
+            {hasHistory && (
+              <label>
+                {titleLabel}
+                <input
+                  aria-label={titleLabel}
+                  required
+                  value={title}
+                  onChange={(event) => setTitle(event.target.value)}
+                />
+              </label>
+            )}
             {isHierarchical && (
               <ParentSelect
                 notes={notes}
@@ -648,7 +673,7 @@ export function RecordDetail({
           </button>
         ))}
       </div>
-      {isPage && (
+      {hasTextTab && (
         <div
           className="record-panel record-relations"
           role="tabpanel"
@@ -659,7 +684,7 @@ export function RecordDetail({
         >
           {!editing && (
             <ReferenceText
-              text={record.text}
+              text={record.text || (hasHistory ? '' : 'Пустой текст')}
               format={record.textFormat}
               notes={notes}
               types={types}
@@ -668,105 +693,109 @@ export function RecordDetail({
           )}
         </div>
       )}
-      <div
-        className="record-panel record-history"
-        role="tabpanel"
-        id={`${prefix}-panel-history`}
-        aria-labelledby={`${prefix}-tab-history`}
-        hidden={activeTab !== 'history'}
-        tabIndex={0}
-      >
+      {hasHistory && (
         <div
-          className="task-messages"
-          ref={messages}
-          onScroll={() => {
-            const node = messages.current;
-            if (node)
-              followEnd.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
-          }}
+          className="record-panel record-history"
+          role="tabpanel"
+          id={`${prefix}-panel-history`}
+          aria-labelledby={`${prefix}-tab-history`}
+          hidden={activeTab !== 'history'}
+          tabIndex={0}
         >
-          {visibleFeed.length ? (
-            <ol aria-label="Связанные заметки">
-              {visibleFeed.map((note) => {
-                const type = types.find((type) => type.id === note.typeId)!;
-                return (
-                  <li
-                    key={note.id}
-                    id={portalContainer ? undefined : `message-${note.id}`}
-                    className={
-                      note.authorId === DEMO_USER ? 'task-message task-message-own' : 'task-message'
-                    }
-                    style={{ backgroundColor: type.color, color: messageInk(type.color) }}
-                  >
-                    {note.typeId !== TYPE_TECHNICAL && (
-                      <button
-                        type="button"
-                        className="task-message-edit"
-                        aria-label="Редактировать заметку"
-                        title="Редактировать заметку"
-                        onClick={() => setEditingNote(note)}
-                      />
-                    )}
-                    <div className="task-message-content">
-                      <ReferenceText
-                        text={note.text}
-                        format={note.textFormat}
-                        notes={notes}
-                        types={types}
-                        onNavigate={onOpenReference}
-                      />
-                      <time className="task-message-time" dateTime={note.timestamp}>
-                        {noteTimeLabel(note)}
-                      </time>
-                    </div>
-                  </li>
-                );
-              })}
-            </ol>
-          ) : (
-            <p className="task-feed-empty">
-              {feed.length ? 'Нет заметок для отображения' : 'Заметок пока нет'}
-            </p>
-          )}
-        </div>
-        <details className="task-composer-time">
-          <summary>Время заметки</summary>
-          <NoteTimeFields value={notePeriod} onChange={onPeriodChange} disabled={sending} />
-        </details>
-        <form
-          className="task-composer"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void send();
-          }}
-        >
-          <div className="task-composer-editor" ref={composer}>
-            <ReferenceEditor
-              key={composerVersion}
-              compact
-              label={isTask ? 'Новая заметка к задаче' : 'Новая связанная заметка'}
-              placeholder="Новая заметка…"
-              text={text}
-              format="plain"
-              notes={notes}
-              types={types}
-              service={service}
-              onRefresh={onChange}
-              onChange={onTextChange}
-              onSubmit={() => void send()}
-              portalContainer={portalContainer}
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={sending || !text.trim()}
-            aria-label="Отправить заметку"
-            title="Отправить заметку"
+          <div
+            className="task-messages"
+            ref={messages}
+            onScroll={() => {
+              const node = messages.current;
+              if (node)
+                followEnd.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
+            }}
           >
-            <TaskIcon kind="send" />
-          </button>
-        </form>
-      </div>
+            {visibleFeed.length ? (
+              <ol aria-label="Связанные заметки">
+                {visibleFeed.map((note) => {
+                  const type = types.find((type) => type.id === note.typeId)!;
+                  return (
+                    <li
+                      key={note.id}
+                      id={portalContainer ? undefined : `message-${note.id}`}
+                      className={
+                        note.authorId === DEMO_USER
+                          ? 'task-message task-message-own'
+                          : 'task-message'
+                      }
+                      style={{ backgroundColor: type.color, color: messageInk(type.color) }}
+                    >
+                      {note.typeId !== TYPE_TECHNICAL && (
+                        <button
+                          type="button"
+                          className="task-message-edit"
+                          aria-label="Редактировать заметку"
+                          title="Редактировать заметку"
+                          onClick={() => setEditingNote(note)}
+                        />
+                      )}
+                      <div className="task-message-content">
+                        <ReferenceText
+                          text={note.text}
+                          format={note.textFormat}
+                          notes={notes}
+                          types={types}
+                          onNavigate={onOpenReference}
+                        />
+                        <time className="task-message-time" dateTime={note.timestamp}>
+                          {noteTimeLabel(note)}
+                        </time>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+            ) : (
+              <p className="task-feed-empty">
+                {feed.length ? 'Нет заметок для отображения' : 'Заметок пока нет'}
+              </p>
+            )}
+          </div>
+          <details className="task-composer-time">
+            <summary>Время заметки</summary>
+            <NoteTimeFields value={notePeriod} onChange={onPeriodChange} disabled={sending} />
+          </details>
+          <form
+            className="task-composer"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void send();
+            }}
+          >
+            <div className="task-composer-editor" ref={composer}>
+              <ReferenceEditor
+                key={composerVersion}
+                compact
+                label={isTask ? 'Новая заметка к задаче' : 'Новая связанная заметка'}
+                placeholder="Новая заметка…"
+                text={text}
+                format="plain"
+                notes={notes}
+                types={types}
+                service={service}
+                onRefresh={onChange}
+                onChange={onTextChange}
+                onSubmit={() => void send()}
+                portalContainer={portalContainer}
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={sending || !text.trim()}
+              aria-label="Отправить заметку"
+              title="Отправить заметку"
+            >
+              <TaskIcon kind="send" />
+            </button>
+          </form>
+        </div>
+      )}
       {tabs
         .filter((tab) => tab.id !== 'history' && tab.id !== 'text')
         .map((tab) => (

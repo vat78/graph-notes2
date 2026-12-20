@@ -401,7 +401,7 @@ main.app-shell {
   z-index: 1;
   pointer-events: auto;
 }
-:is(.note-edit-dialog, .contact-card) {
+:is(.note-edit-dialog, .record-card-dialog) {
   width: min(680px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);
   padding: 0;
@@ -411,10 +411,10 @@ main.app-shell {
   background: white;
   box-shadow: 0 12px 48px #172e3540;
 }
-:is(.note-edit-dialog, .contact-card)::backdrop {
+:is(.note-edit-dialog, .record-card-dialog)::backdrop {
   background: #172e3566;
 }
-.contact-card {
+.record-card-dialog {
   height: min(720px, calc(100dvh - 32px));
 }
 .note-edit-dialog form {
