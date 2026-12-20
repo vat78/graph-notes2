@@ -115,6 +115,33 @@ export function RecordDetail({
   const [showTechnical, setShowTechnical] = useState(false);
   const [selectedTab, setSelectedTab] = useState(isPage ? 'text' : isCheck ? 'results' : 'history');
   const prefix = useId();
+  const overview = useRef<HTMLElement>(null);
+  const [overviewExpanded, setOverviewExpanded] = useState(false);
+  const [overviewOverflow, setOverviewOverflow] = useState({ heading: false, description: false });
+  useLayoutEffect(() => {
+    if (overviewExpanded || !overview.current) return;
+    const heading = overview.current.querySelectorAll<HTMLElement>(
+      '.task-detail-title h2, .task-detail-meta > span',
+    );
+    const description = overview.current.querySelector<HTMLElement>('.task-description .note-text');
+    function measure() {
+      setOverviewOverflow({
+        heading: Array.from(heading).some(
+          (element) =>
+            element.scrollHeight > element.clientHeight ||
+            element.scrollWidth > element.clientWidth,
+        ),
+        description: !!description && description.scrollHeight > description.clientHeight,
+      });
+    }
+    measure();
+    const observer = new ResizeObserver(measure);
+    heading.forEach((element) => observer.observe(element));
+    if (description) observer.observe(description);
+    return () => observer.disconnect();
+  }, [overviewExpanded, record.title, record.text, record.textFormat, editing, notes, types]);
+  const showOverviewToggle =
+    overviewExpanded || overviewOverflow.heading || overviewOverflow.description;
   const relations = recordRelations(record, feed, notes, types, references);
   const tabs = [
     ...(isPage ? [{ id: 'text', label: descriptionLabel, icon: <TaskIcon kind="records" /> }] : []),
@@ -310,138 +337,165 @@ export function RecordDetail({
           </button>
         </footer>
       </dialog>
-      <header className="task-detail-header" id={`note-${record.id}`}>
-        <button
-          className="task-icon-button task-back"
-          type="button"
-          onClick={onBack}
-          aria-label={backLabel}
-          title={backLabel}
-        >
-          <TaskIcon kind="back" />
-        </button>
-        <div className="task-detail-heading">
-          <div className="task-detail-title">
-            {isTask && (
+      <section
+        className="task-overview"
+        id={`${prefix}-overview`}
+        ref={overview}
+        data-expanded={overviewExpanded}
+        aria-label="Сведения о записи"
+      >
+        <header className="task-detail-header" id={`note-${record.id}`}>
+          <button
+            className="task-icon-button task-back"
+            type="button"
+            onClick={onBack}
+            aria-label={backLabel}
+            title={backLabel}
+          >
+            <TaskIcon kind="back" />
+          </button>
+          <div className="task-detail-heading">
+            <div className="task-detail-title">
+              {isTask && (
+                <button
+                  type="button"
+                  className="task-icon-button task-status"
+                  disabled={saving || sending || editing}
+                  aria-label="Задача завершена"
+                  aria-pressed={completed}
+                  title={completed ? 'Возобновить задачу' : 'Завершить задачу'}
+                  onClick={() =>
+                    void updateRecord({
+                      title: record.title ?? '',
+                      description: record.text,
+                      due: taskDueDate(record) ?? '',
+                      closed: !completed,
+                      parentId: record.parentId ?? null,
+                    })
+                  }
+                >
+                  <TaskIcon kind={completed ? 'done' : 'circle'} />
+                </button>
+              )}
+              <h2>{record.title}</h2>
+            </div>
+            <div className="task-detail-meta">
+              {parent && (
+                <span>
+                  Родитель:{' '}
+                  <a
+                    className="note-reference"
+                    href={`#note-${parent.id}`}
+                    title={parentPath(notes, parent)}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      onOpenReference(parent);
+                    }}
+                  >
+                    {parentType?.icon && <span aria-hidden="true">{parentType.icon}</span>}
+                    {parentType?.icon ? '\u00a0' : null}
+                    {parent.title ?? 'Без названия'}
+                  </a>
+                </span>
+              )}
+              {!isPage && <span>Автор: {author?.title ?? 'Недоступный автор'}</span>}
+              {isTask && (
+                <span>
+                  Срок:{' '}
+                  {taskDueDate(record) ? (
+                    <time dateTime={taskDueDate(record)}>
+                      {taskDueDate(record)!.split('-').reverse().join('.')}
+                    </time>
+                  ) : (
+                    'Без даты'
+                  )}
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="task-header-actions">
+            <button
+              type="button"
+              className="task-icon-button"
+              aria-label={deleteLabel}
+              title={deleteLabel}
+              disabled={saving || sending || editing}
+              onClick={() => void requestDeletion()}
+            >
+              <TaskIcon kind="delete" />
+            </button>
+            {![TYPE_NOTE, TYPE_TECHNICAL, TYPE_CHECK].includes(record.typeId) && (
               <button
                 type="button"
-                className="task-icon-button task-status"
-                disabled={saving || sending || editing}
-                aria-label="Задача завершена"
-                aria-pressed={completed}
-                title={completed ? 'Возобновить задачу' : 'Завершить задачу'}
-                onClick={() =>
-                  void updateRecord({
-                    title: record.title ?? '',
-                    description: record.text,
-                    due: taskDueDate(record) ?? '',
-                    closed: !completed,
-                    parentId: record.parentId ?? null,
-                  })
+                className="task-icon-button"
+                aria-label="Объединить"
+                title={
+                  record.id === DEMO_USER
+                    ? 'Тестовый пользователь нужен для работы прототипа'
+                    : 'Объединить'
                 }
+                disabled={saving || sending || editing || record.id === DEMO_USER}
+                onClick={() => setMerging(true)}
               >
-                <TaskIcon kind={completed ? 'done' : 'circle'} />
+                <TaskIcon kind="merge" />
               </button>
             )}
-            <h2>{record.title}</h2>
+            <button
+              type="button"
+              className="task-icon-button"
+              aria-label={editLabel}
+              title={editLabel}
+              disabled={saving || sending}
+              onClick={() => {
+                setTitle(record.title ?? '');
+                setDescription(record.text);
+                setEditBase(record);
+                setDue(taskDueDate(record) ?? '');
+                setSchedule(checkDraft(record));
+                setClosed(completed);
+                setParentId(record.parentId ?? null);
+                setError('');
+                setOverviewExpanded(false);
+                setEditing(true);
+              }}
+            >
+              <TaskIcon kind="edit" />
+            </button>
           </div>
-          <div className="task-detail-meta">
-            {parent && (
-              <span className="task-detail-parent">
-                Родитель:{' '}
-                <a
-                  className="note-reference"
-                  href={`#note-${parent.id}`}
-                  title={parentPath(notes, parent)}
-                  onClick={(event) => {
-                    event.preventDefault();
-                    onOpenReference(parent);
-                  }}
-                >
-                  {parentType?.icon && <span aria-hidden="true">{parentType.icon}</span>}
-                  {parentType?.icon ? '\u00a0' : null}
-                  {parent.title ?? 'Без названия'}
-                </a>
-              </span>
-            )}
-            {!isPage && <span>Автор: {author?.title ?? 'Недоступный автор'}</span>}
-            {isTask && (
-              <span>
-                Срок:{' '}
-                {taskDueDate(record) ? (
-                  <time dateTime={taskDueDate(record)}>
-                    {taskDueDate(record)!.split('-').reverse().join('.')}
-                  </time>
-                ) : (
-                  'Без даты'
-                )}
-              </span>
-            )}
-          </div>
-        </div>
-        <button
-          type="button"
-          className="task-icon-button"
-          aria-label={deleteLabel}
-          title={deleteLabel}
-          disabled={saving || sending || editing}
-          onClick={() => void requestDeletion()}
-        >
-          <TaskIcon kind="delete" />
-        </button>
-        {![TYPE_NOTE, TYPE_TECHNICAL, TYPE_CHECK].includes(record.typeId) && (
-          <button
-            type="button"
-            className="task-icon-button"
-            aria-label="Объединить"
-            title={
-              record.id === DEMO_USER
-                ? 'Тестовый пользователь нужен для работы прототипа'
-                : 'Объединить'
-            }
-            disabled={saving || sending || editing || record.id === DEMO_USER}
-            onClick={() => setMerging(true)}
+        </header>
+        {!isPage && !editing && record.text && (
+          <section
+            className="task-description"
+            aria-label={descriptionLabel}
+            inert={!overviewExpanded && overviewOverflow.description}
           >
-            <TaskIcon kind="merge" />
-          </button>
+            <ReferenceText
+              text={record.text}
+              format={record.textFormat}
+              notes={notes}
+              types={types}
+              onNavigate={onOpenReference}
+            />
+          </section>
         )}
-        <button
-          type="button"
-          className="task-icon-button"
-          aria-label={editLabel}
-          title={editLabel}
-          disabled={saving || sending}
-          onClick={() => {
-            setTitle(record.title ?? '');
-            setDescription(record.text);
-            setEditBase(record);
-            setDue(taskDueDate(record) ?? '');
-            setSchedule(checkDraft(record));
-            setClosed(completed);
-            setParentId(record.parentId ?? null);
-            setError('');
-            setEditing(true);
-          }}
-        >
-          <TaskIcon kind="edit" />
-        </button>
-      </header>
-      {!isPage && !editing && record.text && (
-        <section className="task-description" aria-label={descriptionLabel}>
-          <ReferenceText
-            text={record.text}
-            format={record.textFormat}
-            notes={notes}
-            types={types}
-            onNavigate={onOpenReference}
-          />
-        </section>
-      )}
+      </section>
       {isCheck && !editing && (
         <CheckActions record={record} service={service} onChange={onChange} disabled={saving} />
       )}
-      {(!isPage || activeTab === 'history') && (
+      {(!isPage || activeTab === 'history' || showOverviewToggle) && (
         <div className="task-detail-actions">
+          {showOverviewToggle && (
+            <button
+              type="button"
+              className="secondary task-overview-toggle"
+              aria-expanded={overviewExpanded}
+              aria-controls={`${prefix}-overview`}
+              onClick={() => setOverviewExpanded(!overviewExpanded)}
+            >
+              {overviewExpanded ? 'Свернуть' : 'Подробнее'}
+              <TaskIcon kind="down" />
+            </button>
+          )}
           {onCreateSubtask && (
             <button type="button" className="secondary" onClick={onCreateSubtask} disabled={saving}>
               <TaskIcon kind="add" />
