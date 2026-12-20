@@ -22,6 +22,7 @@ export function TaskIcon({
     | 'tag'
     | 'page'
     | 'records'
+    | 'settings'
     | 'history'
     | 'hierarchy'
     | 'add';
@@ -36,6 +37,7 @@ export function TaskIcon({
     tag: 'm3 3 9 0 9 9-9 9-9-9V3Zm5 5h.01',
     page: 'M7 3h7l5 5v13H7V3Zm7 0v6h5M4 7v14m6-8h6m-6 4h6',
     records: 'M6 3h9l4 4v14H6V3Zm9 0v5h4M9 12h7M9 16h7',
+    settings: 'M3 6h5m4 0h9M3 12h10m4 0h4M3 18h3m4 0h11M8 4v4m9 2v4M6 16v4',
     add: 'M12 5v14M5 12h14',
     calendar: 'M8 2v4m8-4v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14H3V6a2 2 0 0 1 2-2Zm3 10h2m4 0h2m-8 4h2',
     author: 'M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2a8 8 0 0 1 16 0v2',

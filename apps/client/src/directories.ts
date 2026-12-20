@@ -62,7 +62,7 @@ export const directories = {
 } as const;
 
 export type DirectoryView = keyof typeof directories;
-export type AppView = 'tasks' | 'projects' | DirectoryView | 'records' | 'calendar' | 'search';
+export type AppView = 'tasks' | 'projects' | DirectoryView | 'settings' | 'calendar' | 'search';
 
 export function isDirectoryView(view: AppView): view is DirectoryView {
   return Object.hasOwn(directories, view);
