@@ -1,20 +1,12 @@
-import type { NotePeriod } from './note-time';
-import {
-  useCallback,
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useReducer,
-  useRef,
-  useState,
-} from 'react';
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { TYPE_CHECK, TYPE_TASK, type LocalNotes } from '@my-notes/shared/local-notes';
 import type { Note, NoteReference, NoteType } from '@my-notes/shared/notes';
 import { TaskList } from './TaskList';
 import { RecordDetail } from './RecordDetail';
 import { CreateRecordDialog } from './CreateRecordDialog';
 import { recordFeed } from './record-feed';
-import { emptyTaskComposer, taskComposers } from './task-composer';
+import { emptyTaskComposer } from './task-composer';
+import { useLinkedNoteComposers } from './use-linked-note-composers';
 import { readViewPreference, saveViewPreference } from './view-preferences';
 
 const projectTreeKey = 'projectTreeState';
@@ -39,7 +31,7 @@ export function TaskWorkspace({
   tree = false,
   narrow,
   projectVisit,
-  initialSelectedId,
+  targetId,
 }: {
   notes: Note[];
   types: NoteType[];
@@ -50,13 +42,13 @@ export function TaskWorkspace({
   tree?: boolean;
   narrow: boolean;
   projectVisit: number;
-  initialSelectedId?: string;
+  targetId?: string;
 }) {
   const narrowTree = tree && narrow;
   const [{ selectedId, expanded }, setViewState] = useState(() => {
     const stored = tree ? readViewPreference(projectTreeKey) : {};
     const selectedId =
-      initialSelectedId ?? (typeof stored.selectedId === 'string' ? stored.selectedId : undefined);
+      targetId ?? (typeof stored.selectedId === 'string' ? stored.selectedId : undefined);
     const expanded = new Set<string>(
       Array.isArray(stored.expanded)
         ? stored.expanded.filter((id: unknown) => typeof id === 'string')
@@ -64,10 +56,17 @@ export function TaskWorkspace({
     );
     return { selectedId, expanded };
   });
-  const [detailVisit, setDetailVisit] = useState(initialSelectedId ? projectVisit : undefined);
+  const [detailVisit, setDetailVisit] = useState(targetId ? projectVisit : undefined);
+  const [previousTargetId, setPreviousTargetId] = useState(targetId);
   const [creating, setCreating] = useState<{ parent?: Note }>();
-  const [composers, dispatch] = useReducer(taskComposers, {});
-  const sendingTasks = useRef(new Set<string>());
+  const { composers, dispatch, send } = useLinkedNoteComposers(service, onChange);
+  if (targetId !== previousTargetId) {
+    setPreviousTargetId(targetId);
+    if (targetId) {
+      setViewState((current) => ({ ...current, selectedId: targetId }));
+      setDetailVisit(projectVisit);
+    }
+  }
   const sidebar = useRef<HTMLDivElement>(null);
   const task = notes.find(
     (note) =>
@@ -112,24 +111,6 @@ export function TaskWorkspace({
     setDetailVisit(undefined);
     if (!narrowTree) setViewState((current) => ({ ...current, selectedId: undefined }));
   }, [narrowTree]);
-  async function send(taskId: string, text: string, period: NotePeriod) {
-    if (sendingTasks.current.has(taskId) || !text.trim()) return false;
-    sendingTasks.current.add(taskId);
-    dispatch({ type: 'sending', taskId });
-    let error = '';
-    try {
-      await service.createLinkedNote(taskId, text, period);
-      dispatch({ type: 'saved', taskId, text });
-      await onChange();
-      return true;
-    } catch (reason) {
-      error = reason instanceof Error ? reason.message : String(reason);
-      return false;
-    } finally {
-      sendingTasks.current.delete(taskId);
-      dispatch({ type: 'finished', taskId, error });
-    }
-  }
   useEffect(() => {
     if (!detail) return;
     const back = (event: KeyboardEvent) => {

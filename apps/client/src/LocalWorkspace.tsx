@@ -15,6 +15,7 @@ import {
   type TypeInput,
 } from '@my-notes/shared/local-notes';
 import type { FieldValue, Note } from '@my-notes/shared/notes';
+import { referenceTarget } from '@my-notes/shared/references';
 import { notesToCsv } from '@my-notes/shared/csv';
 import {
   resolveSyncConflict,
@@ -35,6 +36,7 @@ import { NoteAlarms } from './NoteAlarms';
 import { noteTimeLabel } from './note-time';
 import { TaskWorkspace } from './TaskWorkspace';
 import { DirectoryWorkspace } from './DirectoryWorkspace';
+import { ContactCard } from './ContactCard';
 import { ParentSelect } from './ParentSelect';
 import { directories, isDirectoryView, type AppView } from './directories';
 import { MergeRecordDialog } from './MergeRecordDialog';
@@ -101,6 +103,7 @@ export function LocalWorkspace({
   const [typeEditing, setTypeEditing] = useState<string>();
   const [typeDraft, setTypeDraft] = useState<TypeInput>(newType);
   const [recordTarget, setRecordTarget] = useState<string>();
+  const [contactId, setContactId] = useState<string>();
   const [relationsPanel, setRelationsPanel] = useState<{ id: string; typeId: string }>();
   useEffect(() => {
     if (!recordTarget) return;
@@ -276,12 +279,19 @@ export function LocalWorkspace({
     setDraft({ ...draft, fieldValues: values });
   };
   function showRecord(note: Note) {
+    if (note.typeId === 'type-contact') {
+      setContactId(note.id);
+      return;
+    }
+    setContactId(undefined);
     setRecordTarget(note.id);
     const directory = (Object.keys(directories) as (keyof typeof directories)[]).find((key) =>
       directories[key].typeIds.some((id) => id === note.typeId),
     );
     onViewChange(note.typeId === TYPE_TASK ? 'tasks' : (directory ?? 'records'));
   }
+  const contact =
+    data && contactId ? referenceTarget(contactId, data.notes, data.types) : undefined;
   const type = data?.types.find((t) => t.id === draft.typeId);
   // Several pulled server variants can belong to one blocked operation; resolve against the latest.
   const activeConflicts = new Map<string, string>();
@@ -291,6 +301,18 @@ export function LocalWorkspace({
   }
   return (
     <section className="workspace" aria-label="Содержимое раздела">
+      {contact && data && service && (
+        <ContactCard
+          contact={contact}
+          notes={data.notes}
+          types={data.types}
+          references={data.references}
+          service={service}
+          onChange={async () => setData(await service.snapshot())}
+          onClose={() => setContactId(undefined)}
+          onOpen={showRecord}
+        />
+      )}
       {mergeRecord && data && service && (
         <MergeRecordDialog
           record={mergeRecord}
@@ -342,7 +364,7 @@ export function LocalWorkspace({
           types={data.types}
           references={data.references}
           service={service}
-          initialSelectedId={recordTarget}
+          targetId={recordTarget}
           onChange={async () => setData(await service.snapshot())}
           onShowRecord={showRecord}
         />
@@ -352,7 +374,7 @@ export function LocalWorkspace({
           tree={view === 'projects'}
           narrow={narrow}
           projectVisit={projectVisit}
-          initialSelectedId={recordTarget}
+          targetId={recordTarget}
           notes={data.notes}
           types={data.types}
           references={data.references}
@@ -654,6 +676,7 @@ export function LocalWorkspace({
                 service={service!}
                 onRefresh={async () => setData(await service!.snapshot())}
                 onChange={(text) => setDraft({ ...draft, text })}
+                onNavigate={showRecord}
               />
               {draft.typeId === TYPE_NOTE && (
                 <NoteTimeFields

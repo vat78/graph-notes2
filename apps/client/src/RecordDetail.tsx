@@ -50,6 +50,7 @@ export function RecordDetail({
   onCreateSubtask,
   backLabel = 'К списку задач',
   childLabel = 'Добавить подзадачу',
+  portalContainer,
   onOpenReference,
   text,
   onTextChange,
@@ -72,6 +73,7 @@ export function RecordDetail({
   onCreateSubtask?: () => void;
   backLabel?: string;
   childLabel?: string;
+  portalContainer?: HTMLElement | null;
   onOpenReference: (note: Note) => void;
   text: string;
   onTextChange: (text: string) => void;
@@ -344,7 +346,10 @@ export function RecordDetail({
         data-expanded={overviewExpanded}
         aria-label="Сведения о записи"
       >
-        <header className="task-detail-header" id={`note-${record.id}`}>
+        <header
+          className="task-detail-header"
+          id={portalContainer ? undefined : `note-${record.id}`}
+        >
           <button
             className="task-icon-button task-back"
             type="button"
@@ -550,6 +555,7 @@ export function RecordDetail({
                 onChange={setParentId}
                 disabled={saving || sending}
                 label={isTask ? 'Родительская задача' : 'Родитель'}
+                portalContainer={portalContainer}
               />
             )}
             <div className="reference-editor-field">
@@ -565,6 +571,7 @@ export function RecordDetail({
                 compact
                 label={descriptionLabel}
                 disabled={saving || sending}
+                portalContainer={portalContainer}
               />
             </div>
             {isTask && (
@@ -685,7 +692,7 @@ export function RecordDetail({
                 return (
                   <li
                     key={note.id}
-                    id={`message-${note.id}`}
+                    id={portalContainer ? undefined : `message-${note.id}`}
                     className={
                       note.authorId === DEMO_USER ? 'task-message task-message-own' : 'task-message'
                     }
@@ -747,6 +754,7 @@ export function RecordDetail({
               onRefresh={onChange}
               onChange={onTextChange}
               onSubmit={() => void send()}
+              portalContainer={portalContainer}
             />
           </div>
           <button

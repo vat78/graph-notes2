@@ -96,18 +96,25 @@ test('partial sync leaves orphan and cyclic records reachable exactly once', () 
   ]);
 });
 
+const directoryTypes = [
+  { typeId: 'type-person', hierarchical: false },
+  { typeId: 'type-contact', hierarchical: false },
+  { typeId: 'type-firm', hierarchical: true },
+  { typeId: 'type-tag', hierarchical: true },
+];
+
 for (const kind of ['IndexedDB', 'SQLite'] as const) {
-  test(`${kind}: linked notes for people, firms and tags are atomic and survive restart and sync`, async () => {
+  test(`${kind}: linked directory notes are atomic and survive restart and sync`, async () => {
     const fixture = await syncFixture(kind);
     let service = await fixture.open(0);
     try {
-      for (const typeId of ['type-person', 'type-firm', 'type-tag']) {
+      for (const { typeId, hierarchical } of directoryTypes) {
         const target = await service.saveNote({
           typeId,
           title: typeId,
           text: '',
           textFormat: 'plain',
-          ...(typeId === 'type-person' ? {} : { parentId: null }),
+          ...(hierarchical ? { parentId: null } : {}),
         });
         const before = await service.snapshot();
         const failing = new LocalNotes(service.store, () => before.operations[0].operationId);
@@ -115,7 +122,7 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
         assert.deepEqual(await service.snapshot(), before);
         const note = await service.createLinkedNote(target.id, 'Сохранить');
         assert.equal(note.text, `Сохранить\n[[${target.id}]]`);
-        if (typeId !== 'type-person') {
+        if (hierarchical) {
           const child = await service.saveNote({
             typeId,
             title: `${typeId}-child`,
@@ -150,7 +157,7 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
       const peer = await fixture.open(1);
       await new SyncClient(peer.store, fixture.server).run();
       const data = await peer.snapshot();
-      for (const typeId of ['type-person', 'type-firm', 'type-tag']) {
+      for (const { typeId } of directoryTypes) {
         const target = data.notes.find((n) => n.title === typeId)!;
         assert(
           recordFeed(target.id, data.notes, data.types, data.references).some(

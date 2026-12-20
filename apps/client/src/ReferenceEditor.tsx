@@ -39,6 +39,7 @@ type EditorProps = {
   service: LocalNotes;
   onRefresh: () => Promise<void>;
   onChange: (text: string) => void;
+  onNavigate?: (note: Note) => void;
   disabled?: boolean;
   compact?: boolean;
   label?: string;
@@ -74,6 +75,7 @@ function EditorInput({
   service,
   onRefresh,
   onChange,
+  onNavigate,
   disabled = false,
   compact = false,
   label = 'Текст записи',
@@ -388,7 +390,13 @@ function EditorInput({
       {!compact && (
         <div className="reference-preview" aria-label="Предпросмотр текста">
           <p className="hint">Предпросмотр ссылок · Разметка показана буквально</p>
-          <ReferenceText text={text} format={format} notes={notes} types={types} />
+          <ReferenceText
+            text={text}
+            format={format}
+            notes={notes}
+            types={types}
+            onNavigate={onNavigate}
+          />
         </div>
       )}
     </>

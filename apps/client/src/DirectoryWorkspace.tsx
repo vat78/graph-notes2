@@ -1,5 +1,4 @@
-import type { NotePeriod } from './note-time';
-import { useEffect, useReducer, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { LocalNotes } from '@my-notes/shared/local-notes';
 import type { Note, NoteReference, NoteType } from '@my-notes/shared/notes';
 import { directories, type DirectoryView } from './directories';
@@ -8,7 +7,8 @@ import { RecordDetail } from './RecordDetail';
 import { CreateRecordDialog } from './CreateRecordDialog';
 import { ReferenceEditor } from './ReferenceEditor';
 import { recordFeed } from './record-feed';
-import { emptyTaskComposer, taskComposers } from './task-composer';
+import { emptyTaskComposer } from './task-composer';
+import { useLinkedNoteComposers } from './use-linked-note-composers';
 
 export function DirectoryWorkspace({
   view,
@@ -16,7 +16,7 @@ export function DirectoryWorkspace({
   types,
   references,
   service,
-  initialSelectedId,
+  targetId,
   onChange,
   onShowRecord,
 }: {
@@ -25,17 +25,21 @@ export function DirectoryWorkspace({
   types: NoteType[];
   references: NoteReference[];
   service: LocalNotes;
-  initialSelectedId?: string;
+  targetId?: string;
   onChange: () => Promise<void>;
   onShowRecord: (note: Note) => void;
 }) {
   const config = directories[view];
   const createTextLabel = 'createTextLabel' in config ? config.createTextLabel : undefined;
-  const [selectedId, setSelectedId] = useState(initialSelectedId);
+  const [selectedId, setSelectedId] = useState(targetId);
+  const [previousTargetId, setPreviousTargetId] = useState(targetId);
   const [creating, setCreating] = useState<{ parent?: Note }>();
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-  const [composers, dispatch] = useReducer(taskComposers, {});
-  const pending = useRef(new Set<string>());
+  const { composers, dispatch, send } = useLinkedNoteComposers(service, onChange);
+  if (targetId !== previousTargetId) {
+    setPreviousTargetId(targetId);
+    if (targetId) setSelectedId(targetId);
+  }
   const record = notes.find(
     (note) =>
       note.id === selectedId &&
@@ -52,24 +56,6 @@ export function DirectoryWorkspace({
       id = notes.find((note) => note.id === id)?.parentId;
     }
     setExpanded((current) => new Set([...current, ...ancestors]));
-  }
-  async function send(id: string, text: string, period: NotePeriod) {
-    if (pending.current.has(id) || !text.trim()) return false;
-    pending.current.add(id);
-    dispatch({ type: 'sending', taskId: id });
-    let error = '';
-    try {
-      await service.createLinkedNote(id, text, period);
-      dispatch({ type: 'saved', taskId: id, text });
-      await onChange();
-      return true;
-    } catch (reason) {
-      error = reason instanceof Error ? reason.message : String(reason);
-      return false;
-    } finally {
-      pending.current.delete(id);
-      dispatch({ type: 'finished', taskId: id, error });
-    }
   }
   useEffect(() => {
     if (!record) return;
