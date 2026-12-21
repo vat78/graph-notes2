@@ -30,7 +30,7 @@
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^5.1.0",
     "fake-indexeddb": "^6.2.9",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "vite": "^7.2.2"
   }
 }

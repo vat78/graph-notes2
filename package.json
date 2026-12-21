@@ -39,12 +39,12 @@
     "predev": "npm run build -w @my-notes/shared"
   },
   "devDependencies": {
-    "concurrently": "^10.0.7",
-    "dependency-cruiser": "18.9.0",
-    "knip": "6.52.0",
-    "oxfmt": "0.81.0",
-    "oxlint": "1.96.0",
-    "syncpack": "15.4.0",
+    "concurrently": "^10.1.0",
+    "dependency-cruiser": "18.9.1",
+    "knip": "6.56.0",
+    "oxfmt": "0.82.0",
+    "oxlint": "1.97.0",
+    "syncpack": "15.5.0",
     "typescript": "6.0.3"
   }
 }
