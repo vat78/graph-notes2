@@ -6,7 +6,7 @@ import { RecordDetail } from './RecordDetail';
 import { directories } from './directories';
 import { recordFeed } from './record-feed';
 import { emptyTaskComposer } from './task-composer';
-import { useLinkedNoteComposers } from './use-linked-note-composers';
+import type { useLinkedNoteComposers } from './use-linked-note-composers';
 
 export function RecordCardDialog({
   record,
@@ -14,6 +14,7 @@ export function RecordCardDialog({
   types,
   references,
   service,
+  linkedNotes: { composers, dispatch, send },
   onChange,
   onClose,
   onOpen,
@@ -23,6 +24,7 @@ export function RecordCardDialog({
   types: NoteType[];
   references: NoteReference[];
   service: LocalNotes;
+  linkedNotes: ReturnType<typeof useLinkedNoteComposers>;
   onChange: () => Promise<void>;
   onClose: () => void;
   onOpen: (note: Note) => void;
@@ -30,7 +32,6 @@ export function RecordCardDialog({
   const dialog = useRef<HTMLDialogElement>(null);
   const [portalContainer, setPortalContainer] = useState<HTMLDialogElement | null>(null);
   const [creating, setCreating] = useState(false);
-  const { composers, dispatch, send } = useLinkedNoteComposers(service, onChange);
   const composer = composers[record.id] ?? emptyTaskComposer;
   const recordType = types.find((type) => type.id === record.typeId);
   const childDirectory = Object.values(directories).find(

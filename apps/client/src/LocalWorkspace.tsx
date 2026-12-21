@@ -22,6 +22,7 @@ import { RecordCardDialog } from './RecordCardDialog';
 import { directories, isDirectoryView, type AppView } from './directories';
 import { SearchWorkspace } from './SearchWorkspace';
 import { SyncIssues } from './SyncIssues';
+import { useLinkedNoteComposers } from './use-linked-note-composers';
 
 let opening: Promise<LocalNotes> | undefined;
 type Snapshot = Awaited<ReturnType<LocalNotes['snapshot']>>;
@@ -49,6 +50,7 @@ export function LocalWorkspace({
   const syncRunning = useRef(false);
   const [recordTarget, setRecordTarget] = useState<string>();
   const [cardId, setCardId] = useState<string>();
+  const linkedNotes = useLinkedNoteComposers(service, refreshCardData);
   const [address, setAddress] = useState(
     localStorage.getItem('serverAddress') ??
       import.meta.env.VITE_API_URL ??
@@ -207,6 +209,9 @@ export function LocalWorkspace({
       );
     }
   }
+  async function refreshCardData() {
+    if (service) setData(await service.snapshot());
+  }
   function showRecord(note: Note) {
     const destination =
       note.typeId === TYPE_TASK
@@ -232,7 +237,8 @@ export function LocalWorkspace({
           types={data.types}
           references={data.references}
           service={service}
-          onChange={async () => setData(await service.snapshot())}
+          linkedNotes={linkedNotes}
+          onChange={refreshCardData}
           onClose={() => setCardId(undefined)}
           onOpen={showRecord}
         />
