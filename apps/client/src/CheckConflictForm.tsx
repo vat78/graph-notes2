@@ -38,7 +38,7 @@ export function CheckConflictForm({
         <legend>Объединение журнала проверки</legend>
         {differences.settings && (
           <label>
-            Какая версия названия, описания и расписания останется
+            Какая версия названия, описания, расписания и уведомлений останется
             <select name="settings" required defaultValue="">
               <option value="" disabled>
                 Выберите версию

@@ -37,6 +37,8 @@ export interface CheckSchedule {
   anchorAt: string;
 }
 export interface Check extends CheckSchedule {
+  /** Older records without this setting have notifications enabled. */
+  notificationsEnabled?: boolean;
   results: CheckResult[];
 }
 export interface Note extends Versioned {

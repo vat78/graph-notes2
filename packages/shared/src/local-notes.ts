@@ -34,6 +34,7 @@ export const DEMO_USER = 'user-demo';
 export type NoteInput = Pick<Note, 'typeId' | 'text' | 'textFormat'> &
   Partial<Pick<Note, 'title' | 'timestamp' | 'startedAt' | 'parentId' | 'fieldValues'>> & {
     checkSchedule?: Pick<CheckSchedule, 'recurrence' | 'timeZone'>;
+    checkNotificationsEnabled?: boolean;
   };
 export type TypeInput = Pick<
   NoteType,
@@ -580,6 +581,8 @@ export class LocalNotes {
             schedule.recurrence === check.recurrence
               ? check.anchorAt
               : timestamp,
+          notificationsEnabled:
+            input.checkNotificationsEnabled ?? check?.notificationsEnabled ?? true,
           results: check?.results ?? [],
         };
       }

@@ -49,6 +49,7 @@ export function validCheck(note: Note): boolean {
     !recurrences.includes(check.recurrence) ||
     typeof check.timeZone !== 'string' ||
     !check.timeZone ||
+    (check.notificationsEnabled !== undefined && typeof check.notificationsEnabled !== 'boolean') ||
     !Array.isArray(check.results)
   )
     return false;
@@ -146,6 +147,7 @@ export function checkDifferences(local: CheckedNote, server: CheckedNote) {
     results,
     settings:
       !sameCheckSchedule(local.check, server.check) ||
+      (local.check.notificationsEnabled ?? true) !== (server.check.notificationsEnabled ?? true) ||
       local.title !== server.title ||
       local.text !== server.text ||
       local.textFormat !== server.textFormat ||

@@ -79,6 +79,7 @@ test('check revisions carry the complete journal and reject lost or duplicate da
         recurrence: 'daily',
         anchorAt: scheduledAt,
         timeZone: 'UTC',
+        notificationsEnabled: false,
         results: [{ scheduledAt, markedAt: scheduledAt, outcome: 'success' }],
       },
     };

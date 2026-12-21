@@ -33,6 +33,56 @@ async function onlyCheck(service: LocalNotes) {
 }
 
 for (const kind of ['IndexedDB', 'SQLite'] as const) {
+  test(`${kind}: check notifications follow the setting and the journal after reopening`, async () => {
+    const fixture = await syncFixture(kind);
+    try {
+      let service = await fixture.open(0);
+      fixture.clocks[0] = '2026-12-16T02:00:00Z';
+      const check = await create(service, date(15));
+      assert.ok(isCheckedNote(check));
+      const legacy = structuredClone(check);
+      delete legacy.check.notificationsEnabled;
+      assert.deepEqual(noteAlarms([legacy]), noteAlarms([check]));
+      assert.equal(noteAlarms([legacy]).length, 1);
+
+      const disabled = await service.saveNote(
+        { ...check, checkNotificationsEnabled: false },
+        check.id,
+        check,
+      );
+      const before = await service.snapshot();
+      service = await fixture.open(0);
+      const reopened = await onlyCheck(service);
+      assert.equal(reopened.check.notificationsEnabled, false);
+      assert.deepEqual(noteAlarms([reopened]), []);
+      assert.deepEqual((await service.snapshot()).operations, before.operations);
+
+      const enabled = await service.saveNote(
+        { ...disabled, checkNotificationsEnabled: true },
+        disabled.id,
+        disabled,
+      );
+      assert.equal(enabled.check?.anchorAt, check.check.anchorAt);
+      assert.equal(noteAlarms([enabled]).length, 1);
+      const failure = await service.markCheck(enabled.id, enabled.timestamp, 'failure');
+      assert.equal(failure.timestamp, date(16));
+      assert.deepEqual(noteAlarms([failure]), []);
+
+      const success = await service.markCheck(failure.id, failure.timestamp, 'success');
+      assert.equal(noteAlarms([success])[0]?.startsAt, Date.parse(date(17)));
+      // This instant is on the 17th in the schedule zone, even though the
+      // recorded marks and the new deadline share the same UTC date.
+      const moved = await service.saveNote(
+        { ...success, timestamp: '2026-12-16T22:00:00Z' },
+        success.id,
+        success,
+      );
+      assert.equal(noteAlarms([moved])[0]?.startsAt, Date.parse(moved.timestamp));
+    } finally {
+      await fixture.close();
+    }
+  });
+
   test(`${kind}: overdue result, alarm, calendar, CSV and queue survive reopening`, async () => {
     const fixture = await syncFixture(kind);
     try {

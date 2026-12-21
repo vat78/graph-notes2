@@ -30,6 +30,23 @@ export function noteAlarms(notes: Note[]) {
       !Number.isFinite(startsAt)
     )
       return [];
+    if (note.typeId === TYPE_CHECK) {
+      const check = note.check;
+      if (!check || check.notificationsEnabled === false) return [];
+      const day = new Intl.DateTimeFormat('en-GB', {
+        timeZone: check.timeZone,
+        dateStyle: 'short',
+      });
+      const scheduledDay = day.format(startsAt);
+      if (
+        check.results.some(
+          (result) =>
+            day.format(Date.parse(result.scheduledAt)) === scheduledDay ||
+            day.format(Date.parse(result.markedAt)) === scheduledDay,
+        )
+      )
+        return [];
+    }
     const source = note.title || resolveReferences(note.text, note.textFormat, titles);
     return [{ id: note.id, startsAt, title: source.slice(0, 240) || 'Заметка' }];
   });

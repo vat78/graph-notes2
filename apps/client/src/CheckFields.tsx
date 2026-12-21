@@ -15,6 +15,7 @@ export const outcomeLabels: Record<CheckOutcome, string> = {
 export function checkDraft(note?: Note) {
   return {
     timestamp: note?.timestamp ?? new Date().toISOString(),
+    checkNotificationsEnabled: note?.check?.notificationsEnabled ?? true,
     checkSchedule: {
       recurrence: note?.check?.recurrence ?? ('daily' as const),
       timeZone: note?.check?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -41,6 +42,7 @@ export function CheckFields({
           onChange={(event) => {
             const date = new Date(event.target.value);
             onChange({
+              ...value,
               timestamp: Number.isFinite(date.getTime()) ? date.toISOString() : '',
               checkSchedule: {
                 ...value.checkSchedule,
@@ -70,6 +72,16 @@ export function CheckFields({
             </option>
           ))}
         </select>
+      </label>
+      <label className="checkbox">
+        <input
+          type="checkbox"
+          checked={value.checkNotificationsEnabled}
+          onChange={(event) =>
+            onChange({ ...value, checkNotificationsEnabled: event.target.checked })
+          }
+        />
+        Уведомлять на Android
       </label>
     </>
   );
