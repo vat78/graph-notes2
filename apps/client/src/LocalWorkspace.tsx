@@ -48,6 +48,7 @@ export function LocalWorkspace({
   const [importSummary, setImportSummary] = useState<CsvImportResult>();
   const importInput = useRef<HTMLInputElement>(null);
   const syncRunning = useRef(false);
+  const startupSyncPending = useRef(true);
   const [recordTarget, setRecordTarget] = useState<string>();
   const [cardId, setCardId] = useState<string>();
   const linkedNotes = useLinkedNoteComposers(service, refreshCardData);
@@ -137,7 +138,11 @@ export function LocalWorkspace({
     if (document.visibilityState === 'visible' && navigator.onLine) void synchronize();
   });
   useEffect(() => {
-    if (!service || !address.trim() || !apiToken.trim()) return;
+    if (!service) return;
+    const atStartup = startupSyncPending.current;
+    startupSyncPending.current = false;
+    if (!address.trim() || !apiToken.trim()) return;
+    if (atStartup) automaticSync();
     const timer = window.setInterval(automaticSync, 60_000);
     window.addEventListener('online', automaticSync);
     document.addEventListener('visibilitychange', automaticSync);
@@ -345,7 +350,8 @@ export function LocalWorkspace({
               {busy || syncing ? 'Обработка…' : 'Синхронизировать'}
             </button>
             <p className="hint">
-              Автоматически раз в минуту, пока приложение активно и есть сеть. Последний обмен:{' '}
+              Автоматически при запуске и раз в минуту, пока приложение активно и есть сеть.
+              Последний обмен:{' '}
               {data.lastSync ? new Date(data.lastSync).toLocaleString() : 'ещё не выполнялся'} ·
               Позиция: {data.cursor}
             </p>
