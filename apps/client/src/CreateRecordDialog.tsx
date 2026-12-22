@@ -1,8 +1,10 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { TYPE_CHECK, TYPE_PAGE, TYPE_TASK, type LocalNotes } from '@my-notes/shared/local-notes';
 import type { FieldValue, Note, NoteType } from '@my-notes/shared/notes';
 import { ParentSelect } from './ParentSelect';
 import { CheckFields, checkDraft } from './CheckFields';
+import { ProjectColorField } from './ProjectColorField';
+import { projectColors } from './project-colors';
 
 export function CreateRecordDialog({
   parent,
@@ -42,6 +44,11 @@ export function CreateRecordDialog({
   const [schedule, setSchedule] = useState(checkDraft);
   const [text, setText] = useState('');
   const [parentId, setParentId] = useState<string | null>(parent?.id ?? null);
+  const [taskColor, setTaskColor] = useState<string>();
+  const inheritedColor = useMemo(
+    () => (isTask && parentId ? projectColors(notes).get(parentId) : undefined),
+    [isTask, notes, parentId],
+  );
   const [fieldValues, setFieldValues] = useState<Record<string, FieldValue>>({});
   const extraFields = recordType?.fields.filter(
     (field) => !isTask || !['field-closed', 'field-due-date'].includes(field.id),
@@ -72,6 +79,7 @@ export function CreateRecordDialog({
           textFormat: 'plain',
           ...(recordType?.id === TYPE_CHECK ? schedule : {}),
           ...((recordType?.hierarchical ?? true) ? { parentId } : {}),
+          ...(taskColor ? { taskColor } : {}),
           fieldValues: {
             ...fieldValues,
             ...(isTask
@@ -137,10 +145,17 @@ export function CreateRecordDialog({
               />
             )}
             {isTask && (
-              <label>
-                Срок задачи
-                <input type="date" value={due} onChange={(event) => setDue(event.target.value)} />
-              </label>
+              <>
+                <ProjectColorField
+                  value={taskColor}
+                  inheritedColor={inheritedColor}
+                  onChange={setTaskColor}
+                />
+                <label>
+                  Срок задачи
+                  <input type="date" value={due} onChange={(event) => setDue(event.target.value)} />
+                </label>
+              </>
             )}
             {recordType?.id === TYPE_CHECK && (
               <CheckFields value={schedule} onChange={setSchedule} />

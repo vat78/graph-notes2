@@ -1,4 +1,4 @@
-import { parseReferences, referenceTarget } from '@my-notes/shared/references';
+import { parseReferences, referenceTarget, type TextPart } from '@my-notes/shared/references';
 import type { Note, NoteType } from '@my-notes/shared/notes';
 import { Capacitor } from '@capacitor/core';
 import { httpLinks } from './http-links';
@@ -32,19 +32,21 @@ function HttpText({ text }: { text: string }) {
 export function ReferenceText({
   text,
   format,
+  parts = parseReferences(text, format),
   notes,
   types,
   onNavigate,
 }: {
   text: string;
   format: Note['textFormat'];
+  parts?: TextPart[];
   notes: Note[];
   types: NoteType[];
   onNavigate?: (note: Note) => void;
 }) {
   return (
     <span className="note-text">
-      {parseReferences(text, format).map((part) => {
+      {parts.map((part) => {
         if (part.kind === 'text') return <HttpText key={part.start} text={part.text} />;
         const target = referenceTarget(part.targetId, notes, types);
         return target ? (

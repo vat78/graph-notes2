@@ -2,17 +2,20 @@ import type { Note } from '@my-notes/shared/notes';
 import { taskDueDate } from './task-list';
 import { TaskIcon } from './TaskIcon';
 import { TYPE_CHECK } from '@my-notes/shared/local-notes';
+import { backgroundInk } from './project-colors';
 
 export function TaskRow({
   task,
   selectedId,
   onSelect,
   tree = false,
+  color,
 }: {
   task: Note;
   selectedId?: string;
   onSelect: (id: string) => void;
   tree?: boolean;
+  color?: string;
 }) {
   const due = taskDueDate(task);
   const completed = task.fieldValues['field-closed'] === true;
@@ -25,7 +28,11 @@ export function TaskRow({
       onClick={() => onSelect(task.id)}
     >
       {!tree && (
-        <span className="task-avatar" aria-hidden="true">
+        <span
+          className="task-avatar"
+          style={color ? { backgroundColor: color, color: backgroundInk(color) } : undefined}
+          aria-hidden="true"
+        >
           <TaskIcon kind={isCheck ? 'check' : completed ? 'done' : 'task'} />
         </span>
       )}

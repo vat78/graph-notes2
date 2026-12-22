@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Note } from '@my-notes/shared/notes';
 import { selectTasks, type TaskFilters, type TaskPeriod } from './task-list';
 import { projectTree } from './project-tree';
@@ -7,6 +7,7 @@ import { TaskRow } from './TaskRow';
 import { TaskIcon } from './TaskIcon';
 import { TitleSearch } from './TitleSearch';
 import { readViewPreference, saveViewPreference } from './view-preferences';
+import { projectColors } from './project-colors';
 
 const periodLabels: Record<TaskPeriod, string> = {
   today: 'Сегодня',
@@ -47,6 +48,7 @@ export function TaskList({
     };
   });
   const { period, showCompleted, query = '' } = filters;
+  const colors = useMemo(() => projectColors(notes), [notes]);
   useEffect(() => saveViewPreference(filtersKey, filters), [filtersKey, filters]);
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -136,7 +138,12 @@ export function TaskList({
               key={task.id}
               className={task.fieldValues['field-closed'] === true ? 'task-completed' : undefined}
             >
-              <TaskRow task={task} selectedId={selectedId} onSelect={onSelect} />
+              <TaskRow
+                task={task}
+                selectedId={selectedId}
+                onSelect={onSelect}
+                color={colors.get(task.id)}
+              />
             </li>
           ))}
         </ul>

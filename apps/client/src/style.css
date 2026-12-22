@@ -931,6 +931,18 @@ label {
 .checkbox input {
   width: auto;
 }
+.project-color-field {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+}
+.project-color-field input[type='color'] {
+  flex: 0 0 44px;
+  height: 36px;
+  padding: 3px;
+  border-radius: 6px;
+}
 .secondary {
   background: #e1ebe5;
   color: #205b48;

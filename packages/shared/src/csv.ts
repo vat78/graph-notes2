@@ -1,4 +1,5 @@
 import type { FieldDefinition, FieldValue, Note, NoteType } from './notes.js';
+import { validTaskColor } from './notes.js';
 
 const BASE_COLUMNS = [
   'id',
@@ -55,9 +56,11 @@ export function notesToCsv(notes: Note[], types: NoteType[]): string {
   }
   const fieldIds = [...extraFieldNames.keys()];
   const includeCheck = notes.some((note) => note.check);
+  const includeTaskColor = notes.some((note) => note.taskColor);
   const headers = [
     ...BASE_COLUMNS,
     ...(includeCheck ? ['check'] : []),
+    ...(includeTaskColor ? ['taskColor'] : []),
     ...fieldIds.map((id) => `${extraFieldNames.get(id)!.join(' / ')} [${id}]`),
   ];
   const typeNames = new Map(types.map((type) => [type.id, type.name]));
@@ -85,6 +88,7 @@ export function notesToCsv(notes: Note[], types: NoteType[]): string {
         note.revisionId ?? '',
         note.deletedAt ?? '',
         ...(includeCheck ? [note.check ? JSON.stringify(note.check) : ''] : []),
+        ...(includeTaskColor ? [note.taskColor ?? ''] : []),
         ...fieldIds.map((id) => formatFieldValue(note.fieldValues[id])),
       ]
         .map(escapeCell)
@@ -167,7 +171,11 @@ function parseCsvRows(input: string): CsvRow[] {
 }
 
 function extraFieldId(header: string): string | undefined {
-  if (header === 'check' || (BASE_COLUMNS as readonly string[]).includes(header)) return undefined;
+  if (
+    ['check', 'taskColor'].includes(header) ||
+    (BASE_COLUMNS as readonly string[]).includes(header)
+  )
+    return undefined;
   const match = /^(.*)\[([^\]]+)\]$/.exec(header);
   if (!match) throw new Error(`Неизвестная колонка CSV: «${header}».`);
   return match[2];
@@ -230,6 +238,9 @@ export function csvToNotes(csv: string, types: NoteType[]): Note[] {
     const title = cellAt(cells, 'title').trim();
     const startedAt = cellAt(cells, 'startedAt').trim();
     const parentId = cellAt(cells, 'parentId').trim();
+    const taskColor = cellAt(cells, 'taskColor').trim() || undefined;
+    if (!validTaskColor(typeId, taskColor))
+      throw new Error(`Строка ${line} (${id}): неверный цвет проекта.`);
     const createdAt = cellAt(cells, 'createdAt').trim();
     const rawCheck = cellAt(cells, 'check');
     let check: Note['check'];
@@ -261,6 +272,7 @@ export function csvToNotes(csv: string, types: NoteType[]): Note[] {
       authorId: cellAt(cells, 'authorId').trim(),
       ...(title ? { title } : {}),
       ...(parentId ? { parentId } : type.hierarchical ? { parentId: null } : {}),
+      ...(taskColor ? { taskColor } : {}),
       fieldValues,
       ...(rawCheck ? { check } : {}),
       createdAt,

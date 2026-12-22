@@ -1,5 +1,5 @@
 import { useCurrentTime } from './use-current-time';
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   TYPE_USER,
   defaultNoteStart,
@@ -27,15 +27,9 @@ import { MergeRecordDialog } from './MergeRecordDialog';
 import { RecordLinks } from './RecordLinks';
 import { CheckFields, checkDraft } from './CheckFields';
 import { CheckActions, CheckResults } from './CheckResults';
-
-function messageInk(color: string) {
-  const rgb = [1, 3, 5].map((start) => Number.parseInt(color.slice(start, start + 2), 16) / 255);
-  const [r, g, b] = rgb.map((value) =>
-    value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4,
-  );
-  const light = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  return light > 0.4 ? '#172e35' : light > 0.179 ? '#000000' : '#ffffff';
-}
+import { parseReferences } from '@my-notes/shared/references';
+import { backgroundInk, lastTaskColor, projectColors } from './project-colors';
+import { ProjectColorField } from './ProjectColorField';
 
 export function RecordDetail({
   record,
@@ -188,6 +182,8 @@ export function RecordDetail({
   const [schedule, setSchedule] = useState(() => checkDraft(record));
   const [closed, setClosed] = useState(record.fieldValues['field-closed'] === true);
   const [parentId, setParentId] = useState<string | null>(record.parentId ?? null);
+  const [taskColor, setTaskColor] = useState(record.taskColor);
+  const colors = useMemo(() => projectColors(notes), [notes]);
   const composer = useRef<HTMLDivElement>(null);
   const messages = useRef<HTMLDivElement>(null);
   const followEnd = useRef(true);
@@ -217,6 +213,7 @@ export function RecordDetail({
     due: string;
     closed: boolean;
     parentId: string | null;
+    taskColor?: string | null;
   }) {
     setSaving(true);
     setError('');
@@ -236,6 +233,7 @@ export function RecordDetail({
         timestamp: current.timestamp,
         ...(isCheck ? schedule : {}),
         ...(isHierarchical ? { parentId: values.parentId } : {}),
+        ...(isTask ? { taskColor: values.taskColor } : {}),
         fieldValues,
       };
       const saved = await service.saveNote(input, current.id, current);
@@ -482,6 +480,7 @@ export function RecordDetail({
                 setSchedule(checkDraft(record));
                 setClosed(completed);
                 setParentId(record.parentId ?? null);
+                setTaskColor(record.taskColor);
                 setError('');
                 setOverviewExpanded(false);
                 setEditing(true);
@@ -549,7 +548,14 @@ export function RecordDetail({
           className="task-edit"
           onSubmit={(event) => {
             event.preventDefault();
-            void updateRecord({ title, description, due, closed, parentId });
+            void updateRecord({
+              title,
+              description,
+              due,
+              closed,
+              parentId,
+              taskColor: taskColor ?? null,
+            });
           }}
         >
           <fieldset disabled={saving || sending}>
@@ -601,6 +607,11 @@ export function RecordDetail({
             </div>
             {isTask && (
               <>
+                <ProjectColorField
+                  value={taskColor}
+                  inheritedColor={parentId ? colors.get(parentId) : undefined}
+                  onChange={setTaskColor}
+                />
                 <label>
                   Срок
                   <input
@@ -715,6 +726,10 @@ export function RecordDetail({
               <ol aria-label="Связанные заметки">
                 {visibleFeed.map((note) => {
                   const type = types.find((type) => type.id === note.typeId)!;
+                  const parts = parseReferences(note.text, note.textFormat);
+                  const color =
+                    (note.typeId === TYPE_TECHNICAL ? undefined : lastTaskColor(parts, colors)) ??
+                    type.color;
                   return (
                     <li
                       key={note.id}
@@ -724,7 +739,7 @@ export function RecordDetail({
                           ? 'task-message task-message-own'
                           : 'task-message'
                       }
-                      style={{ backgroundColor: type.color, color: messageInk(type.color) }}
+                      style={{ backgroundColor: color, color: backgroundInk(color) }}
                     >
                       {note.typeId !== TYPE_TECHNICAL && (
                         <button
@@ -739,6 +754,7 @@ export function RecordDetail({
                         <ReferenceText
                           text={note.text}
                           format={note.textFormat}
+                          parts={parts}
                           notes={notes}
                           types={types}
                           onNavigate={onOpenReference}

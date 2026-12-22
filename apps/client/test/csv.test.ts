@@ -42,6 +42,19 @@ function note(id: string, extra: Partial<Note> = {}): Note {
 }
 
 describe('notesToCsv', () => {
+  it('round-trips explicit project colors and rejects colors on other types', () => {
+    const types = [type('type-task', 'task'), type('type-note', 'Note')];
+    const project = note('project', { typeId: 'type-task', taskColor: '#1b4167' });
+    const child = note('child', { typeId: 'type-task', parentId: project.id });
+    const csv = notesToCsv([project, child], types);
+    assert.deepEqual(csvToNotes(csv, types), [child, project]);
+    assert.throws(() => csvToNotes(csv.replace('#1b4167', 'navy'), types), /цвет проекта/);
+    assert.throws(
+      () => csvToNotes(csv.replace('project;type-task', 'project;type-note'), types),
+      /цвет проекта/,
+    );
+  });
+
   it('starts with UTF-8 BOM and semicolon-separated header of base columns and extra fields', () => {
     const csv = notesToCsv(
       [],

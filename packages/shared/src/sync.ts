@@ -1,4 +1,5 @@
 import type { ChangeOperation, LocalStore, LocalTransaction, Note, NoteType } from './notes.js';
+import { validTaskColor } from './notes.js';
 import { noteReferences } from './references.js';
 import {
   TYPE_CHECK,
@@ -686,6 +687,7 @@ export function isRecord(
   if (entity === 'note')
     return (
       typeof r.typeId === 'string' &&
+      validTaskColor(r.typeId, r.taskColor) &&
       typeof r.authorId === 'string' &&
       typeof r.timestamp === 'string' &&
       Number.isFinite(Date.parse(r.timestamp)) &&

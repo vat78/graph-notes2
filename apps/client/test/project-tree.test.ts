@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { TYPE_TASK, TYPE_NOTE, DEMO_USER } from '@my-notes/shared/local-notes';
 import type { Note } from '@my-notes/shared/notes';
 import { projectTree, type TaskBranch } from '../src/project-tree.ts';
+import { lastTaskColor, projectColors } from '../src/project-colors.ts';
+import { parseReferences } from '@my-notes/shared/references';
 
 const now = new Date(2026, 11, 6);
 const filters = { period: 'all' as const, showCompleted: false, authorId: '' };
@@ -28,6 +30,30 @@ function task(id: string, extra: Partial<Note> = {}): Note {
 }
 const structure = (branches: TaskBranch[]): unknown[] =>
   branches.map(({ task, children }) => [task.id, structure(children)]);
+
+it('inherits the nearest project color and uses the last task reference in the note', () => {
+  const colors = projectColors([
+    task('root', { taskColor: '#466fb2' }),
+    task('child', { parentId: 'root' }),
+    task('override', { parentId: 'child', taskColor: '#9b2541' }),
+    task('leaf', { parentId: 'override' }),
+    task('uncolored'),
+    task('deleted', { taskColor: '#ffffff', deletedAt: now.toISOString() }),
+    task('not-a-task', { typeId: TYPE_NOTE }),
+    task('cycle-a', { parentId: 'cycle-b' }),
+    task('cycle-b', { parentId: 'cycle-a' }),
+  ]);
+  assert.equal(colors.get('child'), '#466fb2');
+  assert.equal(colors.get('leaf'), '#9b2541');
+  assert.equal(colors.get('cycle-a'), undefined);
+  const colorOf = (text: string) => lastTaskColor(parseReferences(text, 'markdown'), colors);
+  assert.equal(colorOf('[[child]] [[leaf]] [[child]]'), '#466fb2');
+  assert.equal(
+    colorOf('[[child]] [[leaf]] [[deleted]] [[not-a-task]] \\[[child]] `[[child]]`'),
+    '#9b2541',
+  );
+  assert.equal(colorOf('[[leaf]] [[uncolored]]'), undefined);
+});
 
 describe('project tree', () => {
   it('starts at roots, nests every level and sorts siblings by date then title', () => {

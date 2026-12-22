@@ -10,6 +10,7 @@ import type {
   NoteType,
   Versioned,
 } from './notes.js';
+import { TYPE_TASK, validTaskColor } from './notes.js';
 import { readSyncIssues } from './sync.js';
 import { parseReferences } from './references.js';
 import { csvToNotes } from './csv.js';
@@ -24,15 +25,16 @@ import {
 } from './checks.js';
 
 export { TYPE_CHECK, checkDifferences, isCheckedNote, validCheck } from './checks.js';
+export { TYPE_TASK } from './notes.js';
 
 export const TYPE_NOTE = 'type-note';
 export const TYPE_USER = 'type-user';
-export const TYPE_TASK = 'type-task';
 export const TYPE_PAGE = 'type-page';
 export const TYPE_TECHNICAL = 'type-technical';
 export const DEMO_USER = 'user-demo';
 export type NoteInput = Pick<Note, 'typeId' | 'text' | 'textFormat'> &
   Partial<Pick<Note, 'title' | 'timestamp' | 'startedAt' | 'parentId' | 'fieldValues'>> & {
+    taskColor?: string | null;
     checkSchedule?: Pick<CheckSchedule, 'recurrence' | 'timeZone'>;
     checkNotificationsEnabled?: boolean;
   };
@@ -144,6 +146,7 @@ function sameNoteContent(a: Note, b: Note): boolean {
         startedAt: note.startedAt ?? null,
         authorId: note.authorId,
         parentId: note.parentId ?? null,
+        taskColor: note.taskColor ?? null,
         check: note.check ?? null,
         fieldValues: Object.entries(note.fieldValues).sort(byKey),
       }).sort(byKey),
@@ -537,6 +540,9 @@ export class LocalNotes {
         parentId = parent!.parentId ?? null;
       }
       const fieldValues = structuredClone(input.fieldValues ?? {});
+      const taskColor = input.taskColor === undefined ? previous?.taskColor : input.taskColor;
+      if (!validTaskColor(type.id, taskColor ?? undefined))
+        fail('Цвет проекта должен быть в формате #RRGGBB.');
       if (Object.keys(fieldValues).some((key) => !type.fields.some((f) => f.id === key)))
         fail('Неизвестное дополнительное поле.');
       for (const field of type.fields) {
@@ -607,6 +613,7 @@ export class LocalNotes {
         text: input.text,
         textFormat: input.textFormat,
         fieldValues,
+        ...(taskColor ? { taskColor } : {}),
         ...(check ? { check } : {}),
         ...(type.referenceable ? { title: title! } : {}),
         ...(type.hierarchical ? { parentId: input.parentId ?? null } : {}),
@@ -622,6 +629,7 @@ export class LocalNotes {
           'textFormat',
           'timestamp',
           'startedAt',
+          'taskColor',
           'fieldValues',
         ].filter(
           (key) =>

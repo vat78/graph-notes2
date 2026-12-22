@@ -455,6 +455,43 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
       await store.transaction((tx) => tx.putNote({ ...note, deletedAt: note.updatedAt }));
       assert.deepEqual(await refs(), []);
     });
+    it('persists project colors and queued updates across reopen and supports clearing', async () => {
+      if (kind === 'SQLite') {
+        const legacy = await service.snapshot();
+        await store.close();
+        const db = new DatabaseSync(join(directory, 'test.sqlite'));
+        db.exec('ALTER TABLE notes DROP COLUMN taskColor; PRAGMA user_version = 4;');
+        db.close();
+        store = await open();
+        service = new LocalNotes(store);
+        assert.deepEqual(await service.snapshot(), legacy);
+      }
+      const project = await service.saveNote({
+        typeId: TYPE_TASK,
+        title: 'Проект с цветом',
+        taskColor: '#466fb2',
+        text: '',
+        textFormat: 'plain',
+      });
+      const { taskColor: _color, ...input } = project;
+      await service.saveNote({ ...input, title: 'Другой заголовок проекта' }, project.id);
+      const before = await service.snapshot();
+      await store.close();
+      store = await open();
+      service = new LocalNotes(store);
+      assert.deepEqual(await service.snapshot(), before);
+      const saved = before.notes.find((note) => note.id === project.id)!;
+      assert.equal(saved.taskColor, '#466fb2');
+      const update = before.operations.findLast((op) => op.entityId === project.id)!;
+      assert.equal((update.record as Note).taskColor, '#466fb2');
+      await assert.rejects(
+        service.saveNote({ ...input, taskColor: 'red' }, project.id),
+        /Цвет проекта/,
+      );
+      assert.deepEqual(await service.snapshot(), before);
+      const cleared = await service.saveNote({ ...saved, taskColor: null }, saved.id, saved);
+      assert.equal(cleared.taskColor, undefined);
+    });
     if (kind === 'SQLite')
       it('upgrades v2 notes without touching legacy records or queued snapshots', async () => {
         // The pre-interval database has no startedAt column at all.

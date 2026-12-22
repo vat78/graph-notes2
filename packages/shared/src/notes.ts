@@ -41,6 +41,8 @@ export interface Check extends CheckSchedule {
   notificationsEnabled?: boolean;
   results: CheckResult[];
 }
+export const TYPE_TASK = 'type-task';
+
 export interface Note extends Versioned {
   typeId: string;
   timestamp: string;
@@ -51,8 +53,17 @@ export interface Note extends Versioned {
   textFormat: 'plain' | 'markdown' | 'html';
   title?: string;
   parentId?: string | null;
+  /** A task's own color. When absent, the task inherits its parent's color. */
+  taskColor?: string;
   fieldValues: Record<string, FieldValue>;
   check?: Check;
+}
+
+export function validTaskColor(typeId: string, color: unknown): boolean {
+  return (
+    color === undefined ||
+    (typeId === TYPE_TASK && typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color))
+  );
 }
 export interface ChangeOperation {
   operationId: string;

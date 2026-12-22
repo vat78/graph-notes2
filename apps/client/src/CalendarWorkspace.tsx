@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { TYPE_CHECK, type LocalNotes } from '@my-notes/shared/local-notes';
 import type { Note, NoteType } from '@my-notes/shared/notes';
 import { atMinute, calendarEntries, clockLabel, freeCalendarSlots, shiftDay } from './calendar';
@@ -6,6 +6,7 @@ import { localDate, noteTimeLabel, type NotePeriod } from './note-time';
 import { NoteEditDialog } from './NoteEditDialog';
 import { parseReferences, referenceTarget } from '@my-notes/shared/references';
 import { outcomeLabels } from './CheckFields';
+import { backgroundInk, lastTaskColor, projectColors } from './project-colors';
 
 export function CalendarWorkspace({
   notes,
@@ -24,6 +25,7 @@ export function CalendarWorkspace({
   const [newPeriod, setNewPeriod] = useState<NotePeriod>();
   const scroll = useRef<HTMLDivElement>(null);
   const entries = calendarEntries(notes, types, day);
+  const colors = useMemo(() => projectColors(notes), [notes]);
   useLayoutEffect(() => {
     const today = day === localDate();
     const minute = today ? new Date().getHours() * 60 : 8 * 60;
@@ -97,6 +99,10 @@ export function CalendarWorkspace({
             ))}
             {entries.map((entry) => {
               const isCheck = entry.note.typeId === TYPE_CHECK;
+              const parts = isCheck
+                ? []
+                : parseReferences(entry.note.text || 'Пустая заметка', entry.note.textFormat);
+              const color = lastTaskColor(parts, colors);
               const label = isCheck
                 ? [
                     entry.note.title,
@@ -118,6 +124,7 @@ export function CalendarWorkspace({
                     height: Math.max(28, (entry.displayBottom - entry.top) * 1.6),
                     left: `${(entry.column / entry.columns) * 100}%`,
                     width: `${100 / entry.columns}%`,
+                    ...(color ? { backgroundColor: color, color: backgroundInk(color) } : {}),
                   }}
                   title={label}
                   aria-label={isCheck ? `Открыть проверку ${label}` : `Открыть заметку: ${label}`}
@@ -136,7 +143,7 @@ export function CalendarWorkspace({
                   <span className="calendar-note-text">
                     {isCheck
                       ? entry.note.title
-                      : parseReferences(entry.note.text || 'Пустая заметка', entry.note.textFormat)
+                      : parts
                           .map((part) =>
                             part.kind === 'text'
                               ? part.text

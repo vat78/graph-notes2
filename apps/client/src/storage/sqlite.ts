@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS operations (operationId TEXT PRIMARY KEY, sequence IN
 CREATE TABLE IF NOT EXISTS meta (id TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS noteReferences (sourceId TEXT NOT NULL, targetId TEXT NOT NULL, PRIMARY KEY(sourceId, targetId));
 CREATE INDEX IF NOT EXISTS references_target ON noteReferences(targetId);
-PRAGMA user_version = 4;`;
+PRAGMA user_version = 5;`;
 
 async function replaceReferences(driver: SqlDriver, note: Note) {
   await driver.run('DELETE FROM noteReferences WHERE sourceId = ?', [note.id]);
@@ -58,6 +58,7 @@ const noteColumns = [
   'textFormat',
   'title',
   'parentId',
+  'taskColor',
   'fieldValues',
   'check',
 ];
@@ -77,6 +78,7 @@ function decodeNote(row: Record<string, unknown>): Note {
     fieldValues: JSON.parse(row.fieldValues as string),
   };
   if (result.startedAt === null) delete result.startedAt;
+  if (result.taskColor === null) delete result.taskColor;
   if (typeof row.check === 'string') result.check = JSON.parse(row.check);
   else delete result.check;
   if (result.title === null) delete result.title;
@@ -101,7 +103,7 @@ export class SqliteStore implements LocalStore {
   static async open(driver: SqlDriver) {
     try {
       const [version] = await driver.query('PRAGMA user_version');
-      if (Number(version?.user_version ?? 0) > 4)
+      if (Number(version?.user_version ?? 0) > 5)
         throw new Error('Версия SQLite-хранилища новее приложения.');
       await driver.begin();
       try {
@@ -111,6 +113,8 @@ export class SqliteStore implements LocalStore {
           await driver.execute('ALTER TABLE notes ADD COLUMN startedAt TEXT');
         if (!columns.some((column) => column.name === 'check'))
           await driver.execute('ALTER TABLE notes ADD COLUMN "check" TEXT');
+        if (!columns.some((column) => column.name === 'taskColor'))
+          await driver.execute('ALTER TABLE notes ADD COLUMN taskColor TEXT');
         if (Number(version?.user_version ?? 0) < 2) {
           const rows = await driver.query('SELECT * FROM notes');
           for (const row of rows) await replaceReferences(driver, decodeNote(row));
