@@ -1,3 +1,9 @@
+import { Capacitor, registerPlugin } from '@capacitor/core';
+
+const localNetwork = registerPlugin<{
+  ensureAccess(options: { hostname: string; requestPermission: boolean }): Promise<void>;
+}>('LocalNetwork');
+
 type SettingsStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 function serverUrl(address: string): URL {
@@ -32,12 +38,19 @@ export async function serverRequest(
   apiToken: string,
   path: string,
   body?: unknown,
+  requestLocalNetwork = false,
 ): Promise<Response> {
   const base = serverUrl(address);
   const token = apiToken.trim();
   if (!token) throw new Error('Укажите ключ доступа к серверу.');
   if (!/^[A-Za-z0-9._~+/-]{32,256}={0,2}$/.test(token))
     throw new Error('Некорректный ключ доступа. Скопируйте apiToken из конфигурации сервера.');
+  if (Capacitor.getPlatform() === 'android') {
+    await localNetwork.ensureAccess({
+      hostname: base.hostname,
+      requestPermission: requestLocalNetwork,
+    });
+  }
   const response = await fetch(new URL(path, base), {
     method: body === undefined ? 'GET' : 'POST',
     headers: {

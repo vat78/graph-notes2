@@ -11,7 +11,7 @@
 Перед завершением любых изменений и перед созданием коммита выполни все автоматические проверки:
 
 1. `npm run verify` — форматирование, Oxlint, syncpack, dependency-cruiser, Knip, TypeScript, все тесты, сборка shared/сервера/веб-клиента, Betterleaks и OSV-Scanner.
-2. Независимо от результата `verify` выполни `npm run android:sync`, затем `./apps/client/android/gradlew -p apps/client/android --no-daemon --console=plain assembleDebug` с JDK 21 и Android SDK 36. Команда с `JAVA_HOME` для macOS приведена в [README.md](README.md#автоматические-проверки).
+2. Независимо от результата `verify` выполни `npm run android:sync`, затем `./apps/client/android/gradlew -p apps/client/android --no-daemon --console=plain assembleDebug` с JDK 21 и Android SDK 37. Команда с `JAVA_HOME` для macOS приведена в [README.md](README.md#автоматические-проверки).
 
 `verify` останавливается при ошибке `quality`, поэтому в этом случае отдельно запусти `npm run security`. Внутри `quality` команды также выполняются до первой ошибки; оставшиеся команды из скрипта `quality` в `package.json` запусти отдельно. Ошибка одной проверки не отменяет выполнение независимых проверок. После исправления причины повтори затронутые проверки; отдельная диагностика не заменяет полный набор перед завершением работы.
 

@@ -67,7 +67,7 @@ export function LocalWorkspace({
     setChecking(true);
     setConnectionResult(null);
     try {
-      const response = await serverRequest(address, apiToken, '/health');
+      const response = await serverRequest(address, apiToken, '/health', undefined, true);
       const data: unknown = await response.json();
       if (!isHealthResponse(data)) throw new Error('Сервер вернул несовместимый ответ.');
       setConnectionResult({
@@ -109,7 +109,7 @@ export function LocalWorkspace({
       active = false;
     };
   }, []);
-  async function synchronize() {
+  async function synchronize(requestLocalNetwork = false) {
     if (!service || busy || syncRunning.current) return;
     syncRunning.current = true;
     setSyncing(true);
@@ -117,7 +117,7 @@ export function LocalWorkspace({
     setStatus('');
     let succeeded = false;
     try {
-      const transport = await httpTransport(service.store, address, apiToken);
+      const transport = await httpTransport(service.store, address, apiToken, requestLocalNetwork);
       await new SyncClient(service.store, transport).run();
       succeeded = true;
     } catch (reason) {
@@ -346,7 +346,7 @@ export function LocalWorkspace({
                 autoComplete="off"
               />
             </label>
-            <button type="button" disabled={busy || syncing} onClick={() => void synchronize()}>
+            <button type="button" disabled={busy || syncing} onClick={() => void synchronize(true)}>
               {busy || syncing ? 'Обработка…' : 'Синхронизировать'}
             </button>
             <p className="hint">
