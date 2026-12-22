@@ -460,7 +460,11 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
         const legacy = await service.snapshot();
         await store.close();
         const db = new DatabaseSync(join(directory, 'test.sqlite'));
-        db.exec('ALTER TABLE notes DROP COLUMN taskColor; PRAGMA user_version = 4;');
+        db.exec(`
+          ALTER TABLE notes DROP COLUMN taskColor;
+          ALTER TABLE operations DROP COLUMN clearTaskColor;
+          PRAGMA user_version = 4;
+        `);
         db.close();
         store = await open();
         service = new LocalNotes(store);
@@ -491,6 +495,14 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
       assert.deepEqual(await service.snapshot(), before);
       const cleared = await service.saveNote({ ...saved, taskColor: null }, saved.id, saved);
       assert.equal(cleared.taskColor, undefined);
+      await store.close();
+      store = await open();
+      service = new LocalNotes(store);
+      const reopened = await service.snapshot();
+      assert.equal(reopened.notes.find((note) => note.id === project.id)?.taskColor, undefined);
+      const reset = reopened.operations.findLast((op) => op.entityId === project.id)!;
+      assert.equal(reset.clearTaskColor, true);
+      assert.equal((reset.record as Note).taskColor, undefined);
     });
     if (kind === 'SQLite')
       it('upgrades v2 notes without touching legacy records or queued snapshots', async () => {

@@ -6,6 +6,7 @@ import { noteReferences } from '@my-notes/shared/references';
 import {
   TYPE_CHECK,
   TYPE_PAGE,
+  TYPE_TASK,
   TYPE_TECHNICAL,
   TYPE_USER,
   DEMO_USER,
@@ -236,7 +237,20 @@ export class SyncStore {
               }
             }
           }
-          result = { status: 'accepted', change: this.write(operation.entity, operation.record) };
+          let record = operation.record;
+          if (operation.entity === 'note') {
+            const note = record as Note;
+            const previousColor = (previous as Note | undefined)?.taskColor;
+            if (
+              note.typeId === TYPE_TASK &&
+              note.taskColor === undefined &&
+              previousColor !== undefined &&
+              !operation.clearTaskColor
+            ) {
+              record = { ...note, taskColor: previousColor };
+            }
+          }
+          result = { status: 'accepted', change: this.write(operation.entity, record) };
         } catch (error) {
           // Storage failures always roll back the record, cascade, log and receipt.
           if (!(error instanceof ValidationError)) throw error;

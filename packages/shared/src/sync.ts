@@ -1,5 +1,5 @@
 import type { ChangeOperation, LocalStore, LocalTransaction, Note, NoteType } from './notes.js';
-import { validTaskColor } from './notes.js';
+import { TYPE_TASK, validTaskColor } from './notes.js';
 import { noteReferences } from './references.js';
 import {
   TYPE_CHECK,
@@ -661,7 +661,14 @@ export function isOperation(value: unknown): value is ChangeOperation {
   return (
     isRecord(op.record, op.entity) &&
     op.record.id === op.entityId &&
-    op.record.revisionId === op.baseRevisionId
+    op.record.revisionId === op.baseRevisionId &&
+    (op.clearTaskColor === undefined ||
+      (op.clearTaskColor === true &&
+        op.entity === 'note' &&
+        'typeId' in op.record &&
+        op.record.typeId === TYPE_TASK &&
+        op.record.taskColor === undefined &&
+        !op.record.deletedAt))
   );
 }
 export function isRecord(

@@ -9,7 +9,7 @@ const apiToken = 'test-access-key-'.repeat(3);
 const authorization = `Bearer ${apiToken}`;
 import type { ChangeOperation, Note, NoteType } from '@my-notes/shared/notes';
 import type { PushResult } from '@my-notes/shared/sync';
-import { TYPE_CHECK } from '@my-notes/shared/local-notes';
+import { TYPE_CHECK, TYPE_TASK } from '@my-notes/shared/local-notes';
 import { SyncStore } from './sync-store.js';
 
 const stamp = {
@@ -57,6 +57,63 @@ function operation(
     record,
   };
 }
+
+test('legacy task edits preserve project color and an explicit reset removes it', async () => {
+  const app = createApp({
+    apiToken,
+    corsOrigins: ['https://localhost'],
+    logFile: ':none:',
+    databasePath: ':memory:',
+  });
+  const push = (op: ChangeOperation) =>
+    app.inject({
+      headers: { authorization },
+      method: 'POST',
+      url: '/sync/operations',
+      payload: op,
+    });
+  async function accept(op: ChangeOperation) {
+    const response = await push(op);
+    assert.equal(response.statusCode, 200);
+    const result = response.json<PushResult>();
+    assert.equal(result.status, 'accepted');
+    return result.change;
+  }
+  try {
+    await accept(operation(userType, 'noteType'));
+    await accept(operation({ ...userType, id: TYPE_TASK, name: 'task' }, 'noteType'));
+    await accept(operation(user));
+    const { record } = await accept(
+      operation({
+        ...user,
+        id: 'task-a',
+        typeId: TYPE_TASK,
+        title: 'Project',
+        taskColor: '#466fb2',
+      }),
+    );
+    const { taskColor, ...legacy } = record as Note;
+    assert.equal(taskColor, '#466fb2');
+    const update = operation({ ...legacy, text: 'Edited by an older client' });
+    const edit = await accept(update);
+    assert.equal((edit.record as Note).text, 'Edited by an older client');
+    assert.equal((edit.record as Note).taskColor, taskColor);
+    assert.deepEqual(await accept(update), edit);
+
+    const { taskColor: _previousColor, ...uncolored } = edit.record as Note;
+    const reset = { ...operation(uncolored), clearTaskColor: true } as const;
+    const cleared = await accept(reset);
+    assert.equal((cleared.record as Note).taskColor, undefined);
+    assert.equal('clearTaskColor' in cleared.record, false);
+    const invalid = await push({
+      ...operation({ ...(cleared.record as Note), taskColor: '#466fb2' }),
+      clearTaskColor: true,
+    });
+    assert.equal(invalid.statusCode, 400);
+  } finally {
+    await app.close();
+  }
+});
 
 test('check revisions carry the complete journal and reject lost or duplicate dates', () => {
   const store = new SyncStore(':memory:');

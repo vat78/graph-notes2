@@ -276,6 +276,7 @@ export class LocalNotes {
     tx: LocalTransaction,
     entity: ChangeOperation['entity'],
     record: Note | NoteType,
+    clearTaskColor = false,
   ) {
     const sequence = Number((await tx.getMeta('sequence')) ?? '0') + 1;
     await tx.putMeta('sequence', String(sequence));
@@ -286,6 +287,7 @@ export class LocalNotes {
       entityId: record.id,
       baseRevisionId: record.revisionId,
       record: structuredClone(record),
+      ...(clearTaskColor ? { clearTaskColor: true } : {}),
     });
   }
 
@@ -620,7 +622,7 @@ export class LocalNotes {
       };
       if (!validCheck(note)) fail('Проверьте расписание и выберите срок без отметки.');
       await tx.putNote(note);
-      await this.queue(tx, 'note', note);
+      await this.queue(tx, 'note', note, type.id === TYPE_TASK && input.taskColor === null);
       // Minimal history for the prototype, in the same transaction as the edit.
       if (previous && type.referenceable) {
         const changes = [
@@ -840,7 +842,7 @@ export class LocalNotes {
               deletedAt: null,
             };
         await tx.putNote(note);
-        await this.queue(tx, 'note', note);
+        await this.queue(tx, 'note', note, !!previous?.taskColor && note.taskColor === undefined);
         if (previous) result.updated++;
         else result.added++;
       }

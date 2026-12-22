@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS operations (operationId TEXT PRIMARY KEY, sequence IN
 CREATE TABLE IF NOT EXISTS meta (id TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS noteReferences (sourceId TEXT NOT NULL, targetId TEXT NOT NULL, PRIMARY KEY(sourceId, targetId));
 CREATE INDEX IF NOT EXISTS references_target ON noteReferences(targetId);
-PRAGMA user_version = 5;`;
+PRAGMA user_version = 6;`;
 
 async function replaceReferences(driver: SqlDriver, note: Note) {
   await driver.run('DELETE FROM noteReferences WHERE sourceId = ?', [note.id]);
@@ -103,7 +103,7 @@ export class SqliteStore implements LocalStore {
   static async open(driver: SqlDriver) {
     try {
       const [version] = await driver.query('PRAGMA user_version');
-      if (Number(version?.user_version ?? 0) > 5)
+      if (Number(version?.user_version ?? 0) > 6)
         throw new Error('Версия SQLite-хранилища новее приложения.');
       await driver.begin();
       try {
@@ -115,6 +115,9 @@ export class SqliteStore implements LocalStore {
           await driver.execute('ALTER TABLE notes ADD COLUMN "check" TEXT');
         if (!columns.some((column) => column.name === 'taskColor'))
           await driver.execute('ALTER TABLE notes ADD COLUMN taskColor TEXT');
+        const operationColumns = await driver.query('PRAGMA table_info(operations)');
+        if (!operationColumns.some((column) => column.name === 'clearTaskColor'))
+          await driver.execute('ALTER TABLE operations ADD COLUMN clearTaskColor INTEGER');
         if (Number(version?.user_version ?? 0) < 2) {
           const rows = await driver.query('SELECT * FROM notes');
           for (const row of rows) await replaceReferences(driver, decodeNote(row));
@@ -184,15 +187,16 @@ export class SqliteStore implements LocalStore {
           putType: (type) => put('noteTypes', typeColumns, type),
           listOperations: async () =>
             (await this.driver.query('SELECT * FROM operations ORDER BY sequence')).map(
-              (row) =>
+              ({ clearTaskColor, ...row }) =>
                 ({
                   ...row,
                   record: JSON.parse(row.record as string),
+                  ...(clearTaskColor === 1 ? { clearTaskColor: true } : {}),
                 }) as unknown as ChangeOperation,
             ),
           addOperation: async (op) => {
             await this.driver.run(
-              'INSERT INTO operations (operationId, sequence, entity, entityId, baseRevisionId, record) VALUES (?, ?, ?, ?, ?, ?)',
+              'INSERT INTO operations (operationId, sequence, entity, entityId, baseRevisionId, record, clearTaskColor) VALUES (?, ?, ?, ?, ?, ?, ?)',
               [
                 op.operationId,
                 op.sequence,
@@ -200,6 +204,7 @@ export class SqliteStore implements LocalStore {
                 op.entityId,
                 op.baseRevisionId,
                 JSON.stringify(op.record),
+                op.clearTaskColor ? 1 : null,
               ],
             );
           },

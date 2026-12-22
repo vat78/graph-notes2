@@ -72,6 +72,8 @@ export interface ChangeOperation {
   entityId: string;
   baseRevisionId: string | null;
   record: Note | NoteType;
+  /** Distinguishes an explicit reset from a client that omits taskColor. */
+  clearTaskColor?: true;
 }
 export interface LocalMeta {
   id: string;
