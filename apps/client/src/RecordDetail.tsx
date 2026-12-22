@@ -471,7 +471,7 @@ export function RecordDetail({
               title={editLabel}
               disabled={saving || sending}
               onClick={() => {
-                if (isNote) {
+                if (!hasHistory && record.typeId !== TYPE_TECHNICAL) {
                   setEditingNote(record);
                   return;
                 }

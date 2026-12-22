@@ -12,16 +12,16 @@ export function CalendarWorkspace({
   types,
   service,
   onChange,
-  onOpenCheck,
+  onOpen,
 }: {
   notes: Note[];
   types: NoteType[];
   service: LocalNotes;
   onChange: () => Promise<void>;
-  onOpenCheck: (note: Note) => void;
+  onOpen: (note: Note) => void;
 }) {
   const [day, setDay] = useState(() => localDate());
-  const [editing, setEditing] = useState<{ note?: Note; period?: NotePeriod }>();
+  const [newPeriod, setNewPeriod] = useState<NotePeriod>();
   const scroll = useRef<HTMLDivElement>(null);
   const entries = calendarEntries(notes, types, day);
   useLayoutEffect(() => {
@@ -86,11 +86,9 @@ export function CalendarWorkspace({
                 style={{ top: slot.start * 1.6, height: (slot.end - slot.start) * 1.6 }}
                 aria-label={`Добавить заметку ${clockLabel(slot.start)}–${clockLabel(slot.end)}`}
                 onClick={() =>
-                  setEditing({
-                    period: {
-                      startedAt: atMinute(day, slot.start),
-                      timestamp: atMinute(day, slot.end),
-                    },
+                  setNewPeriod({
+                    startedAt: atMinute(day, slot.start),
+                    timestamp: atMinute(day, slot.end),
                   })
                 }
               >
@@ -122,12 +120,8 @@ export function CalendarWorkspace({
                     width: `${100 / entry.columns}%`,
                   }}
                   title={label}
-                  aria-label={
-                    isCheck ? `Открыть проверку ${label}` : `Редактировать заметку: ${label}`
-                  }
-                  onClick={() =>
-                    isCheck ? onOpenCheck(entry.note) : setEditing({ note: entry.note })
-                  }
+                  aria-label={isCheck ? `Открыть проверку ${label}` : `Открыть заметку: ${label}`}
+                  onClick={() => onOpen(entry.note)}
                 >
                   <span className="calendar-note-time">
                     {clockLabel(entry.top)}
@@ -157,18 +151,17 @@ export function CalendarWorkspace({
           </div>
         </div>
       </div>
-      {editing && (
+      {newPeriod && (
         <NoteEditDialog
-          note={editing.note}
-          initialPeriod={editing.period}
+          initialPeriod={newPeriod}
           notes={notes}
           types={types}
           service={service}
           onRefresh={onChange}
-          onCancel={() => setEditing(undefined)}
+          onCancel={() => setNewPeriod(undefined)}
           onDone={async () => {
             await onChange();
-            setEditing(undefined);
+            setNewPeriod(undefined);
           }}
         />
       )}

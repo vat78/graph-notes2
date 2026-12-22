@@ -240,7 +240,7 @@ export function LocalWorkspace({
           linkedNotes={linkedNotes}
           onChange={refreshCardData}
           onClose={() => setCardId(undefined)}
-          onOpen={showRecord}
+          onOpen={view === 'calendar' ? (note) => setCardId(note.id) : showRecord}
         />
       )}
       {data && <NoteAlarms notes={data.notes} />}
@@ -269,7 +269,7 @@ export function LocalWorkspace({
           types={data.types}
           service={service}
           onChange={async () => setData(await service.snapshot())}
-          onOpenCheck={showRecord}
+          onOpen={showRecord}
         />
       ) : isDirectoryView(view) ? (
         <DirectoryWorkspace
