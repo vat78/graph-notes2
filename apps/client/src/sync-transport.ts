@@ -24,6 +24,7 @@ export async function httpTransport(
   store: LocalStore,
   address: string,
   apiToken: string,
+  requestLocalNetwork = false,
 ): Promise<SyncTransport> {
   const base = new URL(address.trim());
   if (!['http:', 'https:'].includes(base.protocol) || base.username || base.password)
@@ -37,7 +38,7 @@ export async function httpTransport(
   });
   async function request(path: string, operation?: ChangeOperation): Promise<unknown> {
     try {
-      const response = await serverRequest(address, apiToken, path, operation);
+      const response = await serverRequest(address, apiToken, path, operation, requestLocalNetwork);
       return await response.json();
     } catch (error) {
       throw new Error(
