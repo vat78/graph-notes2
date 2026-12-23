@@ -682,8 +682,9 @@ export function RecordDetail({
             }}
           >
             {tab.icon}
-            <span className="tab-name">{tab.label}</span>
-            {tab.id === 'history' && <span className="tab-count">{visibleFeed.length}</span>}
+            {tab.id !== 'history' && tab.id !== 'children' && (
+              <span className="tab-name">{tab.label}</span>
+            )}
           </button>
         ))}
       </div>
