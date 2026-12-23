@@ -10,12 +10,14 @@ export function TaskRow({
   onSelect,
   tree = false,
   color,
+  parentTitle,
 }: {
   task: Note;
   selectedId?: string;
   onSelect: (id: string) => void;
   tree?: boolean;
   color?: string;
+  parentTitle?: string;
 }) {
   const due = taskDueDate(task);
   const completed = task.fieldValues['field-closed'] === true;
@@ -30,13 +32,22 @@ export function TaskRow({
       {!tree && (
         <span
           className="task-avatar"
+          data-check={isCheck}
           style={color ? { backgroundColor: color, color: backgroundInk(color) } : undefined}
           aria-hidden="true"
         >
           <TaskIcon kind={isCheck ? 'check' : completed ? 'done' : 'task'} />
         </span>
       )}
-      <span className="task-title">{task.title}</span>
+      <span className="task-summary">
+        <span className="task-title">{task.title}</span>
+        {!tree && parentTitle && (
+          <span className="task-parent">
+            <span style={{ backgroundColor: color }} />
+            {parentTitle}
+          </span>
+        )}
+      </span>
       <span className="task-date">
         {isCheck ? (
           <time dateTime={task.timestamp}>

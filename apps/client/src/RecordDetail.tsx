@@ -28,7 +28,7 @@ import { RecordLinks } from './RecordLinks';
 import { CheckFields, checkDraft } from './CheckFields';
 import { CheckActions, CheckResults } from './CheckResults';
 import { parseReferences } from '@my-notes/shared/references';
-import { backgroundInk, lastTaskColor, projectColors } from './project-colors';
+import { lastTaskColor, projectColors } from './project-colors';
 import { ProjectColorField } from './ProjectColorField';
 
 export function RecordDetail({
@@ -658,6 +658,7 @@ export function RecordDetail({
             aria-label={tab.label}
             title={tab.label}
             aria-selected={activeTab === tab.id}
+            data-relation={index >= tabs.length - relations.types.length}
             aria-controls={`${prefix}-panel-${tab.id}`}
             tabIndex={activeTab === tab.id ? 0 : -1}
             onClick={() => setSelectedTab(tab.id)}
@@ -681,6 +682,8 @@ export function RecordDetail({
             }}
           >
             {tab.icon}
+            <span className="tab-name">{tab.label}</span>
+            {tab.id === 'history' && <span className="tab-count">{visibleFeed.length}</span>}
           </button>
         ))}
       </div>
@@ -739,7 +742,7 @@ export function RecordDetail({
                           ? 'task-message task-message-own'
                           : 'task-message'
                       }
-                      style={{ backgroundColor: color, color: backgroundInk(color) }}
+                      style={{ borderLeftColor: color }}
                     >
                       {note.typeId !== TYPE_TECHNICAL && (
                         <button

@@ -1,3 +1,5 @@
+import { TaskIcon } from './TaskIcon';
+
 export function TitleSearch({
   label,
   query,
@@ -10,6 +12,7 @@ export function TitleSearch({
   return (
     <>
       <label className="title-search">
+        <TaskIcon kind="search" />
         <span className="sr-only">{label}</span>
         <input
           type="search"

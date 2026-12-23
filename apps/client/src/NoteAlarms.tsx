@@ -48,8 +48,17 @@ export function NoteAlarms({ notes }: { notes: Note[] }) {
       setError(`Не удалось открыть разрешения будильника: ${String(reason)}`);
     }
   }
+  if (!error && (!status || (status.notifications && status.exact && status.fullScreen)))
+    return null;
   return (
-    <aside aria-label="Будильники заметок">
+    <details className="alarm-permissions">
+      <summary>
+        {error
+          ? 'Ошибка настройки будильников'
+          : status?.notifications && status.exact
+            ? 'Будильник на экране блокировки'
+            : 'Будильники не готовы · Разрешения'}
+      </summary>
       {error && <p role="alert">{error}</p>}
       {status && !status.notifications && (
         <button type="button" onClick={() => void request('notifications')}>
@@ -69,6 +78,6 @@ export function NoteAlarms({ notes }: { notes: Note[] }) {
       {status && (!status.notifications || !status.exact) && (
         <output>Будильники не готовы: разрешите уведомления и точные будильники.</output>
       )}
-    </aside>
+    </details>
   );
 }

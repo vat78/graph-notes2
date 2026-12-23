@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { TYPE_TASK, TYPE_NOTE, DEMO_USER } from '@my-notes/shared/local-notes';
 import type { Note } from '@my-notes/shared/notes';
-import { selectTasks } from '../src/task-list.ts';
+import { groupTasks, selectTasks } from '../src/task-list.ts';
 import { syncFixture } from './sync-fixture.ts';
 
 const now = new Date(2026, 11, 6, 23, 30);
@@ -171,3 +171,25 @@ for (const kind of ['IndexedDB', 'SQLite'] as const) {
     }
   });
 }
+
+it('groups visible tasks by local day across New Year without marking finished tasks overdue', () => {
+  const closed = task('closed', undefined, {
+    fieldValues: { 'field-due-date': '2026-12-29', 'field-closed': true },
+  });
+  const tasks = [
+    task('old', '2026-12-28'),
+    closed,
+    task('today', '2026-12-31'),
+    task('first', '2027-01-01'),
+    task('second', '2027-01-01'),
+    task('later', '2027-01-02'),
+    task('undated'),
+  ];
+  const groups = groupTasks(tasks, new Date(2026, 11, 31, 23, 59));
+  assert.deepEqual(ids(groups.get('Просрочено')!), ['old']);
+  assert.deepEqual(ids(groups.get('Прошедшие даты')!), ['closed']);
+  assert.deepEqual(ids(groups.get('Сегодня')!), ['today']);
+  assert.deepEqual(ids(groups.get('Завтра')!), ['first', 'second']);
+  assert.deepEqual(ids(groups.get('Без даты')!), ['undated']);
+  assert.deepEqual(Array.from(groups.values()).flat(), tasks);
+});

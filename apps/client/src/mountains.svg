@@ -1,0 +1,13 @@
+<svg preserveAspectRatio="xMidYMax meet" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 180">
+<defs>
+<linearGradient id="g" x2="0" y2="1">
+<stop stop-color="#ffec92"/>
+<stop offset="1" stop-color="#ff8c70"/>
+</linearGradient>
+</defs>
+<circle cx="168" cy="91" r="31" fill="url(#g)"/>
+<path fill="#70c4ff" d="M0 95L45 68 80 99 113 79 180 118 240 69V180H0Z"/>
+<path fill="#2975ed" d="M0 54L35 77 102 130 162 95 185 108 240 84V180H0Z"/>
+<path fill="#1e53c6" d="M0 101L46 116 92 143 148 124 206 87 240 74V180H0Z"/>
+<path fill="#112d7c" d="M0 119L44 129 122 157 202 126 240 105V180H0Z"/>
+</svg>
