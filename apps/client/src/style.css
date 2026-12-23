@@ -1566,27 +1566,266 @@ fieldset:disabled .reference-editor-input {
     font-size: 0.7rem;
   }
 }
+.task-detail-actions:empty {
+  display: none;
+}
 .check-actions {
-  padding: 0.5rem 1rem;
+  flex: none;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
 }
-
-.check-actions p {
-  margin: 0 0 0.5rem;
-}
-
-.check-actions > div {
+.check-schedule,
+.check-schedule time,
+.check-buttons button,
+.check-legend,
+.check-legend span,
+.check-selected strong,
+.check-sequence-header,
+.check-sequence-header div {
   display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.check-schedule {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 14px;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  justify-content: space-between;
 }
-
-.check-results ul {
+.check-schedule time {
+  font-weight: 600;
+  color: var(--ink);
+}
+.check-schedule time svg {
+  color: var(--blue);
+  width: 17px;
+}
+.check-schedule span {
+  background: var(--tint);
+  color: #1853b6;
+  border-radius: 8px;
+  padding: 5px 9px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.check-buttons {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+:is(.check-buttons, .check-legend, .check-tiles, .check-journal) [data-outcome='success'],
+.check-selected[data-outcome='success'] {
+  --outcome: #007964;
+  --soft: #dcf8f0;
+  --tile: #0b9981;
+}
+:is(.check-buttons, .check-legend, .check-tiles, .check-journal) [data-outcome='failure'],
+.check-selected[data-outcome='failure'] {
+  --outcome: #bc3347;
+  --soft: #ffe8ed;
+  --tile: #db4158;
+}
+.check-buttons button {
+  justify-content: center;
+  padding: 10px 4px;
+  min-height: 48px;
+  font-size: 15px;
+  border-radius: 13px;
+  background: var(--outcome);
+  color: white;
+  box-shadow: 0 3px 7px #162e5514;
+}
+.check-buttons button svg {
+  padding: 3px;
+  background: #ffffff27;
+  border-radius: 50%;
+  width: 23px;
+  height: 23px;
+  flex: none;
+}
+.check-buttons button:hover:not(:disabled),
+.check-tiles button:hover {
+  filter: brightness(0.92);
+}
+.check-buttons button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.check-actions [role='alert'] {
+  color: #bc3347;
+  margin: 8px 0 0;
+}
+.check-sequence-header {
+  justify-content: space-between;
+}
+.check-sequence-header h3 {
   margin: 0;
-  padding-inline-start: 1.25rem;
+  color: var(--ink);
+  font-size: 17px;
 }
-
-.check-results [data-outcome='failure'] {
-  color: #9e352b;
+.check-sequence-header button {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  background: var(--wash);
+  color: var(--blue);
+  display: grid;
+  place-items: center;
+}
+.check-sequence-header button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.check-sequence-header button:last-child svg {
+  transform: rotate(180deg);
+}
+.check-legend {
+  gap: 16px;
+  flex-wrap: wrap;
+  margin: 10px 0 15px;
+  font-size: 13px;
+  font-weight: 550;
+}
+.check-legend span {
+  color: var(--outcome);
+  gap: 4px;
+}
+.check-legend svg,
+.check-selected svg {
+  width: 17px;
+  height: 17px;
+}
+.check-tiles {
+  border: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 42px));
+  gap: 7px;
+  padding: 3px;
+}
+.check-tiles button {
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 8px;
+  background: var(--tile);
+  color: white;
+}
+.check-tiles button[aria-pressed='true'] {
+  box-shadow:
+    0 0 0 2px white,
+    0 0 0 4px var(--blue);
+}
+.check-tiles button:focus-visible {
+  outline-color: var(--ink);
+}
+.check-tiles svg {
+  width: 58%;
+  height: 58%;
+}
+.check-selected {
+  margin-top: 16px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 12px 14px;
+  background: var(--wash);
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+.check-selected strong {
+  color: var(--outcome);
+  font-size: 14px;
+  margin-bottom: 4px;
+}
+.check-selected div {
+  display: flex;
+  gap: 6px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.check-selected time {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.check-archive {
+  margin: 10px 0 0;
+}
+.check-archive summary {
+  font-size: 14px;
+  color: var(--blue);
+  font-weight: 600;
+  padding: 12px 0;
+}
+.check-journal {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.check-journal li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  line-height: 1.55;
+  font-size: 14px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.check-journal svg {
+  width: 30px;
+  height: 30px;
+  padding: 6px;
+  flex: none;
+  border-radius: 9px;
+  background: var(--soft);
+  color: var(--outcome);
+}
+.check-journal strong {
+  color: var(--outcome);
+}
+.check-journal small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.check-journal a {
+  display: block;
+  margin-bottom: 3px;
+}
+@container (min-width:560px) {
+  .check-tiles {
+    grid-template-columns: repeat(14, minmax(0, 42px));
+  }
+}
+@container (max-width:370px) {
+  .check-buttons {
+    gap: 6px;
+  }
+  .check-buttons button {
+    font-size: 13px;
+    gap: 4px;
+  }
+  .check-buttons button svg {
+    width: 19px;
+    height: 19px;
+    padding: 2px;
+  }
+  .check-legend {
+    font-size: 12px;
+    gap: 8px;
+  }
+  .check-schedule {
+    font-size: 12px;
+    gap: 4px;
+  }
+  .check-schedule span {
+    font-size: 11px;
+    padding: 4px 6px;
+  }
+  .check-tiles {
+    gap: 6px;
+  }
 }
 
 .calendar-note[data-check] {
