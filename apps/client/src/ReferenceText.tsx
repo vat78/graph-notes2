@@ -1,3 +1,4 @@
+import { RecordTypeIcon } from './RecordTypeIcon';
 import { parseReferences, referenceTarget, type TextPart } from '@my-notes/shared/references';
 import type { Note, NoteType } from '@my-notes/shared/notes';
 import { Capacitor } from '@capacitor/core';
@@ -64,7 +65,7 @@ export function ReferenceText({
                 : undefined
             }
           >
-            <span aria-hidden="true">{types.find((type) => type.id === target.typeId)?.icon}</span>
+            <RecordTypeIcon type={types.find((type) => type.id === target.typeId)} />
             {'\u00a0'}
             {target.title}
           </a>

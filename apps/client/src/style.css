@@ -488,7 +488,7 @@ main.app-shell {
   border-bottom: 1px solid var(--line);
   overflow-wrap: anywhere;
 }
-.record-relations-list a span {
+.record-relations-list a :is(span, svg) {
   flex-shrink: 0;
 }
 .record-relations-empty {
@@ -1127,6 +1127,12 @@ label {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.note-reference svg,
+.reference-option-icon svg {
+  width: 1.1em;
+  height: 1.1em;
+  vertical-align: -0.18em;
+}
 .note-reference {
   color: var(--blue);
   font-weight: 600;
@@ -1637,7 +1643,7 @@ fieldset:disabled .reference-editor-input {
     min-width: 36px;
     justify-content: center;
   }
-  .record-tabs button[aria-selected='true']:has(.tab-name) svg {
+  .record-tabs button[data-relation='false'][aria-selected='true']:has(.tab-name) svg {
     display: none;
   }
   .task-header-actions {

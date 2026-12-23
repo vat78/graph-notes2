@@ -1,3 +1,4 @@
+import { RecordTypeIcon } from './RecordTypeIcon';
 import { useCurrentTime } from './use-current-time';
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -160,16 +161,7 @@ export function RecordDetail({
     ...relations.types.map(({ type, label }) => ({
       id: type.id,
       label,
-      icon:
-        type.id === TYPE_PAGE ? (
-          <TaskIcon kind="page" />
-        ) : type.id === TYPE_TASK ? (
-          <TaskIcon kind="task" />
-        ) : type.id === TYPE_CHECK ? (
-          <TaskIcon kind="check" />
-        ) : (
-          <span aria-hidden="true">{type.icon || '📄'}</span>
-        ),
+      icon: <RecordTypeIcon type={type} />,
     })),
   ];
   const activeTab = tabs.some((tab) => tab.id === selectedTab) ? selectedTab : defaultTab;
@@ -409,8 +401,8 @@ export function RecordDetail({
                       onOpenReference(parent);
                     }}
                   >
-                    {parentType?.icon && <span aria-hidden="true">{parentType.icon}</span>}
-                    {parentType?.icon ? '\u00a0' : null}
+                    <RecordTypeIcon type={parentType} />
+                    {parentType ? '\u00a0' : null}
                     {parent.title ?? 'Без названия'}
                   </a>
                 </span>

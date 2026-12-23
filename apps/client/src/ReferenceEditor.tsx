@@ -1,3 +1,4 @@
+import { RecordTypeIcon } from './RecordTypeIcon';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { referenceSearch } from '@my-notes/shared/references';
@@ -355,7 +356,7 @@ function EditorInput({
                       onClick={() => choose(index)}
                     >
                       <span className="reference-option-icon" aria-hidden="true">
-                        {option.type.icon}
+                        <RecordTypeIcon type={option.type} />
                       </span>
                       <span className="reference-option-title">{option.title}</span>
                     </button>

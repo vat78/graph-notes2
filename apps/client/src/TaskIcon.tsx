@@ -4,6 +4,7 @@ export function TaskIcon({
   kind:
     | 'calendar'
     | 'author'
+    | 'contact'
     | 'done'
     | 'check'
     | 'task'
@@ -41,6 +42,8 @@ export function TaskIcon({
     settings: 'M3 6h5m4 0h9M3 12h10m4 0h4M3 18h3m4 0h11M8 4v4m9 2v4M6 16v4',
     add: 'M12 5v14M5 12h14',
     calendar: 'M8 2v4m8-4v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14H3V6a2 2 0 0 1 2-2Zm3 10h2m4 0h2m-8 4h2',
+    contact:
+      'M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM11 10a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0ZM5 16.5a3.5 3 0 0 1 7 0M15 10h4m-4 4h3',
     author: 'M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2a8 8 0 0 1 16 0v2',
     done: 'm7 12 3 3 7-7M21 12a9 9 0 1 1-5-8',
     check: 'M5 5h14v14H5V5Zm3 7 3 3 5-6',
