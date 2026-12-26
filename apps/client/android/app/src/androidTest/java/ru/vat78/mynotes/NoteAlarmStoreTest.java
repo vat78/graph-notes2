@@ -85,4 +85,38 @@ public class NoteAlarmStoreTest {
         assertEquals(0, NoteAlarmStore.ringing(context).length());
         assertEquals(0, NoteAlarmStore.read(context).length());
     }
+
+    @Test public void notificationHasOneActionForFirstAlarmAndRetainsTimeOnRefresh() throws Exception {
+        long start = System.currentTimeMillis() + 60_000;
+        JSONArray notes = new JSONArray().put(note("a", start)).put(note("b", start));
+        NoteAlarmStore.replace(context, notes);
+        NoteAlarmStore.fire(context);
+        JSONArray active = NoteAlarmStore.ringing(context);
+        long rangAt = active.getJSONObject(0).getLong("rangAt");
+        android.app.Notification notification = NoteAlarmService.buildNotification(context, active, true);
+        assertNotNull(notification.fullScreenIntent);
+        assertEquals(rangAt, notification.when);
+        assertEquals(1, notification.actions.length);
+        assertEquals("Отключить", notification.actions[0].title.toString());
+        assertEquals(NoteAlarmStore.dismissIntent(context, notes.getJSONObject(0)),
+            notification.actions[0].actionIntent);
+        NoteAlarmStore.dismiss(context, "a", start);
+        NoteAlarmStore.replace(context, notes);
+        android.app.Notification remaining = NoteAlarmService.buildNotification(context,
+            NoteAlarmStore.ringing(context), false);
+        assertNull(remaining.fullScreenIntent);
+        assertEquals(rangAt, remaining.when);
+        assertEquals(1, remaining.actions.length);
+        assertEquals(NoteAlarmStore.dismissIntent(context, notes.getJSONObject(1)),
+            remaining.actions[0].actionIntent);
+    }
+
+    @Test public void pastStartNeverCreatesOrRepeatsAnAlarm() throws Exception {
+        JSONArray notes = new JSONArray().put(note("past", System.currentTimeMillis() - 1000));
+        NoteAlarmStore.replace(context, notes);
+        NoteAlarmStore.schedule(context);
+        NoteAlarmStore.fire(context);
+        assertEquals(0, NoteAlarmStore.ringing(context).length());
+        assertEquals(0, NoteAlarmStore.read(context).length());
+    }
 }
