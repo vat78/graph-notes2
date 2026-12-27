@@ -1,3 +1,4 @@
+import { RecordTypeIcon } from './RecordTypeIcon';
 import type { Note, NoteType } from '@my-notes/shared/notes';
 
 export function RecordLinks({
@@ -25,7 +26,7 @@ export function RecordLinks({
               onOpen(note);
             }}
           >
-            <span aria-hidden="true">{types.find((type) => type.id === note.typeId)?.icon}</span>
+            <RecordTypeIcon type={types.find((type) => type.id === note.typeId)} />
             {note.title ?? 'Без названия'}
           </a>
         </li>

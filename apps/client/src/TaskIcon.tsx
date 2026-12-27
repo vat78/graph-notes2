@@ -4,6 +4,7 @@ export function TaskIcon({
   kind:
     | 'calendar'
     | 'author'
+    | 'contact'
     | 'done'
     | 'check'
     | 'task'
@@ -28,8 +29,9 @@ export function TaskIcon({
     | 'add';
 }) {
   const paths = {
-    history: 'M3 11a9 9 0 1 1 2.6 7.4M3 4v7h7M12 7v5l3 2',
-    hierarchy: 'M9 3h6v5H9V3ZM3 16h6v5H3v-5Zm12 0h6v5h-6v-5ZM12 8v4M6 16v-4h12v4',
+    history: 'M3 10a9 9 0 1 1 1.5 7M3 4.5V10h5.5M12 7.5V12l3.5 2',
+    hierarchy:
+      'M10 3h4q1.5 0 1.5 1.5v2Q15.5 8 14 8h-4Q8.5 8 8.5 6.5v-2Q8.5 3 10 3ZM12 8v4m-6.5 4v-2q0-2 2-2h9q2 0 2 2v2M8 18.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Zm13 0a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Z',
     home: 'm3 10 9-7 9 7M5 9v12h5v-7h4v7h5V9',
     search: 'M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0Zm-1.8 4.2L21 21',
     projects: 'M3 7h6l2 3h10v11H3V7Zm0 0V4h7l2 3h9v3',
@@ -40,6 +42,8 @@ export function TaskIcon({
     settings: 'M3 6h5m4 0h9M3 12h10m4 0h4M3 18h3m4 0h11M8 4v4m9 2v4M6 16v4',
     add: 'M12 5v14M5 12h14',
     calendar: 'M8 2v4m8-4v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14H3V6a2 2 0 0 1 2-2Zm3 10h2m4 0h2m-8 4h2',
+    contact:
+      'M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM11 10a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0ZM5 16.5a3.5 3 0 0 1 7 0M15 10h4m-4 4h3',
     author: 'M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2a8 8 0 0 1 16 0v2',
     done: 'm7 12 3 3 7-7M21 12a9 9 0 1 1-5-8',
     check: 'M5 5h14v14H5V5Zm3 7 3 3 5-6',

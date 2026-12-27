@@ -19,8 +19,11 @@ import android.os.IBinder;
 import android.os.PowerManager;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.text.format.DateFormat;
 import android.util.Log;
 import androidx.core.app.NotificationCompat;
+import java.util.Date;
+import org.json.JSONException;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -45,7 +48,8 @@ public class NoteAlarmService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         try {
-            if (intent != null && DISMISS.equals(intent.getAction())) {
+            String action = intent == null ? null : intent.getAction();
+            if (DISMISS.equals(action)) {
                 NoteAlarmStore.dismiss(this, intent.getStringExtra("id"), intent.getLongExtra("startsAt", 0));
             }
             JSONArray active = NoteAlarmStore.ringing(this);
@@ -54,25 +58,9 @@ public class NoteAlarmService extends Service {
                 stopSelf();
                 return START_NOT_STICKY;
             }
-            JSONObject first = active.getJSONObject(0);
             createChannel(this);
-            PendingIntent screen = PendingIntent.getActivity(this, 1,
-                new Intent(this, NoteAlarmActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-            NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL)
-                .setSmallIcon(R.drawable.ic_note_alarm)
-                .setContentTitle(active.length() == 1 ? "Будильник заметки" : "Будильники заметок: " + active.length())
-                .setContentText(first.getString("title"))
-                .setCategory(NotificationCompat.CATEGORY_ALARM)
-                .setPriority(NotificationCompat.PRIORITY_MAX)
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .setOngoing(true).setAutoCancel(false)
-                .setContentIntent(screen)
-                .addAction(0, "Отключить", NoteAlarmStore.dismissIntent(this, first));
-            if (intent == null || (!REFRESH.equals(intent.getAction()) && !DISMISS.equals(intent.getAction()))) {
-                builder.setFullScreenIntent(screen, true);
-            } else builder.setOnlyAlertOnce(true);
-            Notification notification = builder.build();
+            boolean alert = !REFRESH.equals(action) && !DISMISS.equals(action);
+            Notification notification = buildNotification(this, active, alert);
             if (Build.VERSION.SDK_INT >= 29) {
                 startForeground(1001, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
             } else {
@@ -85,6 +73,47 @@ public class NoteAlarmService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
+    }
+
+    private static String startTime(Context context, JSONObject note) throws JSONException {
+        return DateFormat.getTimeFormat(context).format(new Date(note.getLong("startsAt")));
+    }
+
+    static Notification buildNotification(Context context, JSONArray active, boolean alert) throws JSONException {
+        JSONObject first = active.getJSONObject(0);
+        PendingIntent screen = PendingIntent.getActivity(context, 1,
+            new Intent(context, NoteAlarmActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        String title = first.getString("title");
+        String summary = "Начало в " + startTime(context, first);
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.ic_note_alarm)
+            .setColor(0xff2365ed)
+            .setContentTitle(title)
+            .setContentText(summary)
+            .setSubText(active.length() == 1 ? "Будильник" : "Будильники · " + active.length())
+            .setWhen(first.optLong("rangAt", System.currentTimeMillis()))
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setOngoing(true).setAutoCancel(false)
+            .setContentIntent(screen)
+            .addAction(0, "Отключить", NoteAlarmStore.dismissIntent(context, first));
+        if (active.length() == 1) {
+            builder.setStyle(new NotificationCompat.BigTextStyle().setBigContentTitle(summary).bigText(title));
+        } else {
+            NotificationCompat.InboxStyle list = new NotificationCompat.InboxStyle()
+                .setBigContentTitle("Сейчас звонят · " + active.length());
+            for (int i = 0; i < Math.min(active.length(), 5); i++) {
+                JSONObject note = active.getJSONObject(i);
+                list.addLine(startTime(context, note) + "   " + note.getString("title"));
+            }
+            list.addLine("«Отключить» остановит первый сигнал");
+            builder.setStyle(list);
+        }
+        if (alert) builder.setFullScreenIntent(screen, true);
+        else builder.setOnlyAlertOnce(true);
+        return builder.build();
     }
 
     private void startSound() {

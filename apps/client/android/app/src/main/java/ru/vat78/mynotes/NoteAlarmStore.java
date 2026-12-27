@@ -44,6 +44,7 @@ final class NoteAlarmStore {
             entry.put("title", note.getString("title"));
             entry.put("fired", old != null && old.optBoolean("fired"));
             entry.put("ringing", old != null && old.optBoolean("ringing"));
+            if (old != null && old.optBoolean("ringing")) entry.put("rangAt", old.opt("rangAt"));
             next.put(entry);
         }
         write(context, next);
@@ -104,6 +105,7 @@ final class NoteAlarmStore {
             JSONObject note = notes.getJSONObject(i);
             long startsAt = note.getLong("startsAt");
             if (!note.optBoolean("fired") && startsAt > now && startsAt - LEAD_MS <= now) {
+                note.put("rangAt", now);
                 note.put("fired", true);
                 note.put("ringing", true);
             }

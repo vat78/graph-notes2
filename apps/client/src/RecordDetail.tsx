@@ -1,3 +1,4 @@
+import { RecordTypeIcon } from './RecordTypeIcon';
 import { useCurrentTime } from './use-current-time';
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -28,7 +29,7 @@ import { RecordLinks } from './RecordLinks';
 import { CheckFields, checkDraft } from './CheckFields';
 import { CheckActions, CheckResults } from './CheckResults';
 import { parseReferences } from '@my-notes/shared/references';
-import { backgroundInk, lastTaskColor, projectColors } from './project-colors';
+import { lastTaskColor, projectColors } from './project-colors';
 import { ProjectColorField } from './ProjectColorField';
 
 export function RecordDetail({
@@ -160,16 +161,7 @@ export function RecordDetail({
     ...relations.types.map(({ type, label }) => ({
       id: type.id,
       label,
-      icon:
-        type.id === TYPE_PAGE ? (
-          <TaskIcon kind="page" />
-        ) : type.id === TYPE_TASK ? (
-          <TaskIcon kind="task" />
-        ) : type.id === TYPE_CHECK ? (
-          <TaskIcon kind="check" />
-        ) : (
-          <span aria-hidden="true">{type.icon || '📄'}</span>
-        ),
+      icon: <RecordTypeIcon type={type} />,
     })),
   ];
   const activeTab = tabs.some((tab) => tab.id === selectedTab) ? selectedTab : defaultTab;
@@ -409,8 +401,8 @@ export function RecordDetail({
                       onOpenReference(parent);
                     }}
                   >
-                    {parentType?.icon && <span aria-hidden="true">{parentType.icon}</span>}
-                    {parentType?.icon ? '\u00a0' : null}
+                    <RecordTypeIcon type={parentType} />
+                    {parentType ? '\u00a0' : null}
                     {parent.title ?? 'Без названия'}
                   </a>
                 </span>
@@ -658,6 +650,7 @@ export function RecordDetail({
             aria-label={tab.label}
             title={tab.label}
             aria-selected={activeTab === tab.id}
+            data-relation={index >= tabs.length - relations.types.length}
             aria-controls={`${prefix}-panel-${tab.id}`}
             tabIndex={activeTab === tab.id ? 0 : -1}
             onClick={() => setSelectedTab(tab.id)}
@@ -681,6 +674,9 @@ export function RecordDetail({
             }}
           >
             {tab.icon}
+            {tab.id !== 'history' && tab.id !== 'children' && (
+              <span className="tab-name">{tab.label}</span>
+            )}
           </button>
         ))}
       </div>
@@ -739,7 +735,7 @@ export function RecordDetail({
                           ? 'task-message task-message-own'
                           : 'task-message'
                       }
-                      style={{ backgroundColor: color, color: backgroundInk(color) }}
+                      style={{ borderLeftColor: color }}
                     >
                       {note.typeId !== TYPE_TECHNICAL && (
                         <button

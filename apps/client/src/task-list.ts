@@ -71,3 +71,33 @@ export function filterTasks(
       );
     });
 }
+
+const dayFormat = new Intl.DateTimeFormat('ru-RU', {
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+});
+
+export function groupTasks(tasks: Note[], now: Date) {
+  const today = localDate(now);
+  const tomorrow = localDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
+  function groupLabel(task: Note) {
+    const due = taskDueDate(task);
+    if (!due) return 'Без даты';
+    if (due < today)
+      return task.fieldValues['field-closed'] === true ? 'Прошедшие даты' : 'Просрочено';
+    if (due === today) return 'Сегодня';
+    if (due === tomorrow) return 'Завтра';
+    const date = new Date(due + 'T12:00');
+    return Number.isFinite(date.getTime()) ? dayFormat.format(date) : due;
+  }
+  const groups = new Map<string, Note[]>();
+  for (const task of tasks) {
+    const label = groupLabel(task);
+    const group = groups.get(label);
+    if (group) group.push(task);
+    else groups.set(label, [task]);
+  }
+  return groups;
+}

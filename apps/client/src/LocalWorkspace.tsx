@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { isHealthResponse } from '@my-notes/shared/health';
@@ -27,11 +28,13 @@ import { useLinkedNoteComposers } from './use-linked-note-composers';
 let opening: Promise<LocalNotes> | undefined;
 type Snapshot = Awaited<ReturnType<LocalNotes['snapshot']>>;
 export function LocalWorkspace({
+  syncSlot,
   view,
   narrow,
   projectVisit,
   onViewChange,
 }: {
+  syncSlot: HTMLDivElement | null;
   view: AppView;
   narrow: boolean;
   projectVisit: number;
@@ -235,6 +238,25 @@ export function LocalWorkspace({
   const card = cardId ? data?.notes.find((note) => note.id === cardId) : undefined;
   return (
     <section className="workspace" aria-label="Содержимое раздела">
+      {syncSlot &&
+        data &&
+        createPortal(
+          <div
+            className="navigation-sync"
+            data-pending={!!error || !!data.operations.length || !data.lastSync || syncing}
+          >
+            {syncing
+              ? 'Синхронизация…'
+              : data.operations.length
+                ? 'В очереди · ' + data.operations.length
+                : error
+                  ? 'Проверьте обмен'
+                  : data.lastSync
+                    ? 'Синхронизировано'
+                    : 'Локальные данные'}
+          </div>,
+          syncSlot,
+        )}
       {card && data && service && (
         <RecordCardDialog
           record={card}

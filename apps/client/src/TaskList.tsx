@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Note } from '@my-notes/shared/notes';
-import { selectTasks, type TaskFilters, type TaskPeriod } from './task-list';
+import { groupTasks, selectTasks, type TaskFilters, type TaskPeriod } from './task-list';
 import { projectTree } from './project-tree';
 import { ProjectTree } from './ProjectTree';
 import { TaskRow } from './TaskRow';
@@ -71,6 +71,11 @@ export function TaskList({
   }, []);
   const filtering = !!query.trim();
   const tasks = tree ? [] : selectTasks(notes, filters, now);
+  const parents = useMemo(
+    () => new Map(notes.filter((note) => !note.deletedAt).map((note) => [note.id, note.title])),
+    [notes],
+  );
+  const groups = groupTasks(tasks, now);
   const branches = tree ? projectTree(notes, filters, now) : [];
   return (
     <>
@@ -120,6 +125,7 @@ export function TaskList({
           onClick={onCreateTask}
         >
           <TaskIcon kind="add" />
+          <span>Создать</span>
         </button>
       </fieldset>
       {branches.length ? (
@@ -132,21 +138,31 @@ export function TaskList({
           onToggle={onToggle}
         />
       ) : tasks.length ? (
-        <ul className="task-list">
-          {tasks.map((task) => (
-            <li
-              key={task.id}
-              className={task.fieldValues['field-closed'] === true ? 'task-completed' : undefined}
-            >
-              <TaskRow
-                task={task}
-                selectedId={selectedId}
-                onSelect={onSelect}
-                color={colors.get(task.id)}
-              />
-            </li>
-          ))}
-        </ul>
+        Array.from(groups, ([label, items]) => (
+          <section key={label} className="task-group">
+            <h2 data-overdue={label === 'Просрочено'}>
+              {label} <span>{items.length}</span>
+            </h2>
+            <ul className="task-list">
+              {items.map((task) => (
+                <li
+                  key={task.id}
+                  className={
+                    task.fieldValues['field-closed'] === true ? 'task-completed' : undefined
+                  }
+                >
+                  <TaskRow
+                    task={task}
+                    selectedId={selectedId}
+                    onSelect={onSelect}
+                    color={colors.get(task.id)}
+                    parentTitle={task.parentId ? parents.get(task.parentId) : undefined}
+                  />
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))
       ) : (
         <output className="task-empty">
           {filtering ? 'Ничего не найдено' : 'Нет задач по выбранным фильтрам.'}

@@ -10,14 +10,14 @@ const views = [
   'checks',
   'calendar',
   'projects',
+  'pages',
   'people',
   'firms',
   'tags',
-  'pages',
   'settings',
 ] as const;
 const viewLabels: Record<AppView, string> = {
-  tasks: 'Список задач',
+  tasks: 'Задачи',
   checks: directories.checks.label,
   calendar: 'Календарь',
   projects: 'Проекты',
@@ -57,11 +57,14 @@ function App() {
   const [home, setHome] = useState(isNarrowScreen);
   const narrow = useSyncExternalStore(subscribeToScreenWidth, isNarrowScreen);
   const [projectVisit, setProjectVisit] = useState(0);
+  const [syncSlot, setSyncSlot] = useState<HTMLDivElement | null>(null);
   const navigation = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (home)
       navigation.current?.querySelector<HTMLButtonElement>(`[data-view="${view}"]`)?.focus();
+    else if (view === 'search')
+      document.querySelector<HTMLInputElement>('.search-controls input')?.focus();
     else heading.current?.focus();
   }, [view, home]);
   function openView(next: AppView) {
@@ -69,6 +72,25 @@ function App() {
     setView(next);
     setHome(false);
   }
+  useEffect(() => {
+    function search(event: KeyboardEvent) {
+      if (
+        !(event.metaKey || event.ctrlKey) ||
+        event.code !== 'KeyK' ||
+        event.altKey ||
+        event.shiftKey ||
+        document.querySelector('dialog[open], .task-edit') ||
+        (event.target instanceof HTMLElement && event.target.isContentEditable)
+      )
+        return;
+      event.preventDefault();
+      setView('search');
+      setHome(false);
+      document.querySelector<HTMLInputElement>('.search-controls input')?.focus();
+    }
+    window.addEventListener('keydown', search);
+    return () => window.removeEventListener('keydown', search);
+  }, []);
   function goHome() {
     setHome(true);
     // Also focus the list when Home is used again after resizing to a wide screen.
@@ -78,7 +100,10 @@ function App() {
     <main className="app-shell" data-home={home}>
       <nav ref={navigation} className="app-navigation" aria-label="Разделы приложения">
         <div className="app-navigation-header">
-          <h2>Мои заметки</h2>
+          <h2>
+            <TaskIcon kind="records" />
+            Мои заметки
+          </h2>
           <button
             type="button"
             className="navigation-search"
@@ -89,12 +114,16 @@ function App() {
             onClick={() => openView('search')}
           >
             <TaskIcon kind="search" />
+            Поиск
+            <kbd aria-hidden="true">{navigator.platform.startsWith('Mac') ? '⌘ K' : 'Ctrl K'}</kbd>
           </button>
         </div>
-        <p className="navigation-hint">Выберите раздел</p>
+
         <ul>
           {views.map((item) => (
-            <li key={item}>
+            <li key={item} className={item === 'settings' ? 'navigation-footer' : undefined}>
+              {item === 'tasks' && <span className="navigation-group">Планирование</span>}
+              {item === 'pages' && <span className="navigation-group">База знаний</span>}
               <button
                 type="button"
                 data-view={item}
@@ -104,6 +133,7 @@ function App() {
                 <TaskIcon kind={viewIcons[item]} />
                 {viewLabels[item]}
               </button>
+              {item === 'settings' && <div ref={setSyncSlot} />}
             </li>
           ))}
         </ul>
@@ -124,6 +154,7 @@ function App() {
           </h1>
         </header>
         <LocalWorkspace
+          syncSlot={syncSlot}
           view={view}
           narrow={narrow}
           projectVisit={projectVisit}
