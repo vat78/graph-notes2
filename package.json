@@ -42,10 +42,10 @@
   "devDependencies": {
     "concurrently": "^10.1.0",
     "dependency-cruiser": "18.9.1",
-    "knip": "6.56.0",
-    "oxfmt": "0.82.0",
-    "oxlint": "1.97.0",
-    "syncpack": "15.5.0",
+    "knip": "6.57.0",
+    "oxfmt": "0.83.0",
+    "oxlint": "1.98.0",
+    "syncpack": "15.6.0",
     "typescript": "6.0.3"
   }
 }
